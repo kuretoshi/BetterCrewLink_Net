@@ -25,6 +25,7 @@ internal sealed class NosHeroSpeech : IDisposable
         public readonly VoskRecognizer? Recognizer = recognizer;
         public long PartialAt;
         public readonly MemoryStream RecordedPcm = new();
+        public readonly LiveSpeechAudio StoneActivity = new();
         public bool Submitted;
         public readonly LiveSpeechAudio Live = new();
         public void Dispose() { Recognizer?.Dispose(); RecordedPcm.Dispose(); }
@@ -56,7 +57,9 @@ internal sealed class NosHeroSpeech : IDisposable
     public void Update(int gamePid, AmongUsState state, IEnumerable<int> webPlayers)
     {
         host = state.IsHost;
-        var local = state.Players.FirstOrDefault(p => p.IsLocal && !p.IsDead && !p.Disconnected);
+        // Dead players can still hold an ordinary voice-authentication task.
+        // The addon publishes jobs for them only while that task is open.
+        var local = state.Players.FirstOrDefault(p => p.IsLocal && !p.Disconnected);
         bool enabled = TanukiAddon.IsEnabled(state) && state.GameState is GameState.Tasks or GameState.Discussion;
         var selected = local is null ? Array.Empty<int>() : new[] { local.Id };
         if (state.IsHost) selected = selected.Concat(webPlayers).Distinct().ToArray();
@@ -131,7 +134,8 @@ internal sealed class NosHeroSpeech : IDisposable
         while (results.TryDequeue(out var result))
         {
             if (pending.Remove(Key(result.Job), out var token)) token.Dispose();
-            if (result.Word != null && result.Session == current.Token && EnabledFor(result.Job) && jobs.Any(j => Key(j) == Key(result.Job) && j.Expires > now)) SendWord(result.Job, result.Word);
+            if (result.Word != null && result.Session == current.Token && EnabledFor(result.Job) && jobs.Any(j => Key(j) == Key(result.Job) && j.Expires > now))
+            { handled.Add(Key(result.Job)); SendWord(result.Job, result.Word); }
         }
         if (jobs.Any(p => !BufferedOrWarm(p)) && model == null && now >= retryAt) {
             try { LoadModel(); }
@@ -205,9 +209,11 @@ internal sealed class NosHeroSpeech : IDisposable
                 }
             }
             var job = capture.Jobs.FirstOrDefault(j => Buffered(j) && j.Request > 0);
-            if (job == null || capture.Submitted || job.RecordUntil > now || descriptor == null) continue;
-            capture.Submitted = true; handled.Add(Key(job));
+            if (job == null || capture.Submitted || descriptor == null || handled.Contains(Key(job)) || pending.ContainsKey(Key(job))) continue;
+            if (job.RecordUntil > now && !capture.StoneActivity.Ended(now)) continue;
             if (pending.Count >= 4) continue;
+            capture.Submitted = job.RecordUntil <= now;
+            if (!capture.Submitted) capture.StoneActivity.Take(now);
             var token = CancellationTokenSource.CreateLinkedTokenSource(cancellation.Token);
             token.CancelAfter(TimeSpan.FromMilliseconds(Math.Max(1, Math.Min(18000, job.Expires - now))));
             pending[Key(job)] = token;
@@ -246,7 +252,9 @@ internal sealed class NosHeroSpeech : IDisposable
         if (job == null || capture.Submitted) return;
         var window = VoiceStoneAudio.Window(bytes, at, job.RecordStarted, job.RecordUntil);
         int length = (int)Math.Min(window.Length, 320000 - capture.RecordedPcm.Length);
-        if (length > 0) capture.RecordedPcm.Write(window[..length]);
+        if (length <= 0) return;
+        capture.RecordedPcm.Write(window[..length]);
+        capture.StoneActivity.Append(window[..length].ToArray(), Math.Max(at, job.RecordStarted));
     }
     private void Accept(Capture capture, PlayerRequest job, string text, bool final, JsonElement? tokens)
     {
@@ -283,7 +291,9 @@ internal sealed class NosHeroSpeech : IDisposable
         if (words[0] == "変身" && HeardHenshin(text, final)) return true;
         string normal = Normalise(text);
         if (words.Any(w => Normalise(w).Length >= 2 && normal.Contains(Normalise(w)))) return true;
-        return false;
+        // Observed SenseVoice substitution: exact final text, configured hero
+        // trigger only. Forbidden-word deaths keep their literal comparison.
+        return final && normal == "乗着" && words.Any(w => Normalise(w) is "蒸着" or "じょうちゃく");
     }
     internal static byte[] Downsample(short[] pcm, int channels)
     {

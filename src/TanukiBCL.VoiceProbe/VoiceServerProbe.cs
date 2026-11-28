@@ -2170,7 +2170,8 @@ internal sealed class VoiceServerProbe : IAsyncDisposable
         audioSession?.SetParrotPeer(socketId, other.Id, !other.Disconnected && !other.IsDead && !playerConfig.IsMuted && playerConfig.Volume > 0d && !IsImpostorRadioActive(clientId), playerConfig.IsMuted ? 0d : playerConfig.Volume);
         bool webSpeech = peerSpeechPlatforms.TryGetValue(socketId, out var speechPeer) && speechPeer.Lobby == currentGameState.LobbyCode &&
             speechPeer.Until > DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() && NosHeroSpeech.RecogniseHere(false, currentGameState.IsHost, speechPeer.Platform);
-        audioSession?.SetHeroPeer(socketId, other.Id, webSpeech && !other.Disconnected && !other.IsDead);
+        // The addon limits ghost recognition to an open voice-authentication task.
+        audioSession?.SetHeroPeer(socketId, other.Id, webSpeech && !other.Disconnected);
         mix = playerConfig.Apply(mix);
         var effect = VoiceEffectRuntimePolicy.Select(currentGameState, me, other,
             activeLobbySettings, spatialVoiceSettings, mix, localVoiceEffectStrengths,

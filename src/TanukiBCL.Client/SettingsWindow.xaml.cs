@@ -29,6 +29,9 @@ public partial class SettingsWindow : Window
             LocalStoneNeuralCheck.IsEnabled = LocalStoneSpeech.Available;
             LocalStoneNeuralCheck.IsChecked = LocalStoneSpeech.Enabled;
             SharedSpeechDownloadButton.Content = LocalStoneSpeech.RuntimeInstalled ? "共有モデルをダウンロード" : "Visual C++の公式ダウンロードページ";
+            SharedSpeechDownloadButton.Visibility = LocalStoneSpeech.Available ? Visibility.Collapsed : Visibility.Visible;
+            SharedSpeechInstalledText.Visibility = LocalStoneSpeech.ModelAvailable ? Visibility.Visible : Visibility.Collapsed;
+            SharedSpeechSetupNote.Text = (LocalStoneSpeech.Available ? "" : "導入後はアプリを再起動してください。") + "タヌキ丼未検出時はモデルを読み込みません。";
             LocalStoneNeuralStatus.Text = !LocalStoneSpeech.RuntimeInstalled
                 ? "Microsoft Visual C++ v14 Redistributable（x64）が未導入、または必要なファイルが不足しています。公式ページからx64版を導入後、「再確認」を押してください。"
                 : LocalStoneSpeech.Available ? "PCは各自の端末、Web・モバイル参加者の分はホストが認識します。オフにすると従来の軽量方式を使います。" : "共有モデルが未準備のため、従来の軽量ローカル認識を使用します。";
@@ -41,6 +44,7 @@ public partial class SettingsWindow : Window
     private void DownloadSharedSpeech(object sender, RoutedEventArgs e)
     {
         RefreshSharedSpeech();
+        if (LocalStoneSpeech.Available) return;
         System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(VcRuntime.SetupUrl(LocalStoneSpeech.RuntimeInstalled)) { UseShellExecute = true });
     }
     private void ChangeLocalStoneNeural(object sender, RoutedEventArgs e)

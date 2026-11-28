@@ -16,12 +16,25 @@ internal static class DistributedSpeechSelfTest
         Check(!NosHeroSpeech.HeardForbiddenWord("タスク", ["投票"], true), "Other player's word does not match");
         Check(NosHeroSpeech.HeardTransformation("蒸着", ["蒸着", "じょうちゃく"], true), "Custom hero keyword");
         Check(NosHeroSpeech.HeardTransformation("ジョウ チャク", ["蒸着", "じょうちゃく"], false), "Custom reading and partial recognition");
+        foreach (var words in new[] { new[] { "蒸着", "じょうちゃく" }, new[] { "蒸着" }, new[] { "蒸着", "ジョウチャク" } })
+        {
+            Check(NosHeroSpeech.HeardTransformation("乗着！", words, true), "Observed custom final homophone");
+            Check(!NosHeroSpeech.HeardTransformation("乗着", words, false), "No partial custom correction");
+            Check(!NosHeroSpeech.HeardTransformation("乗着しました", words, true), "Correction requires whole final text");
+            Check(!NosHeroSpeech.HeardTransformation("到着", words, true), "Unrelated word is not corrected");
+        }
+        Check(!NosHeroSpeech.HeardTransformation("乗着", ["闇落ち", "やみおち"], true), "Custom correction stays scoped");
+        Check(!NosHeroSpeech.HeardTransformation("乗着", ["変身"], true), "Custom correction does not affect default trigger");
+        Check(!NosHeroSpeech.HeardForbiddenWord("乗着", ["蒸着", "じょうちゃく"], true), "Custom correction cannot cause NG death");
         Check(!NosHeroSpeech.HeardTransformation("変身", ["蒸着", "じょうちゃく"], true), "Custom word replaces default");
         Check(!NosHeroSpeech.HeardTransformation("返信", ["蒸着"], true), "Default correction stays scoped");
         Check(NosHeroSpeech.HeardTransformation("へんしん", ["変身"], false), "Default kana compatible");
         Check(NosHeroSpeech.HeardTransformation("返信", ["変身"], true), "Default final correction compatible");
         Check(!NosHeroSpeech.HeardTransformation("返信", ["変身"], false), "No partial homophone correction");
         Check(NosHeroSpeech.HeardTransformation("変身", [], true), "Older addon compatible");
+        Check(NosHeroSpeech.HeardTransformation("林檎", ["リンゴ", "りんご", "林檎"], true), "Voice-task accepted spelling");
+        Check(NosHeroSpeech.HeardTransformation("ロケット", ["ロケット", "ろけっと"], true), "Voice-task keyword");
+        Check(!NosHeroSpeech.HeardTransformation("トマト", ["ロケット", "ろけっと"], true), "Wrong task word cannot advance");
         var hero = new NosHeroSpeech.PlayerRequest(1, "hero", 5, 11000, []);
         var ng = new NosHeroSpeech.PlayerRequest(1, "ng", 6, 11000, ["タスク", "たすく"]);
         var descriptor = new NosHeroSpeech.Descriptor(2, 99, 12345, new string('a', 32), 10000, [hero, ng]);
@@ -51,6 +64,13 @@ internal static class DistributedSpeechSelfTest
         for (int i = 0; i < 300; i++) audio.Append(tone, 6000 + i * 100);
         Check(audio.Take(36000)!.Length <= 16000 * 8 * 2, "Continuous speech memory bound");
         audio.Append(tone, 37000); audio.Reset(); Check(audio.Take(38000) == null, "Mute drops PCM");
+        var stoneActivity = new LiveSpeechAudio();
+        stoneActivity.Append(tone, 1000);
+        Check(!stoneActivity.Ended(1400) && stoneActivity.Ended(1450), "Stone utterance ends before a five-second recording limit");
+        stoneActivity.Take(1450);
+        Check(!stoneActivity.Ended(1600), "Submitted utterance does not repeat during silence");
+        stoneActivity.Append(tone, 1800);
+        Check(stoneActivity.Ended(2250), "A later utterance can retry an empty recognition result");
         var ng = new NosHeroSpeech.PlayerRequest(1, "ng", 1, 1400, ["タスク"]);
         Check(NosHeroSpeech.SameLive(ng, ng with { Expires = 5000 }, 3000), "NG heartbeat renewals preserve request identity");
         Check(!NosHeroSpeech.SameLive(ng, ng with { Expires = 5000, Words = ["会議"] }, 3000), "Changed word rejects stale result");

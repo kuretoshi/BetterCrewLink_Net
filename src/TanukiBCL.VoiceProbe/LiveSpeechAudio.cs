@@ -19,6 +19,7 @@ internal sealed class LiveSpeechAudio
         if (energy / (pcm.Length / 2) >= 0.000001) { if (started == 0) started = at; voiced = end; dirty = true; }
         if (started == 0) while (chunks.Count > 0 && chunks.Peek().At <= end - 300) chunks.Dequeue();
     }
+    public bool Ended(long now) => started > 0 && dirty && now - started >= 150 && now - voiced >= 350;
     public byte[]? Take(long now)
     {
         if (started == 0 || !dirty || now - started < 150 || (now - voiced < 350 && now - Math.Max(started, submitted) < 1200)) return null;

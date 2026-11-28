@@ -1366,6 +1366,7 @@
                                 </Grid>
                                 <Border Height="1" Background="#403A45" />
                                 <StackPanel Margin="16,12">
+                                    <TextBlock x:Name="SharedSpeechInstalledText" Text="共有モデル導入済み" Visibility="Collapsed" FontSize="13" FontWeight="SemiBold" Margin="0,0,0,12" />
                                     <TextBlock x:Name="LocalStoneNeuralStatus" TextWrapping="Wrap" FontSize="13" Foreground="#B7AABD" LineHeight="22" />
                                     <TextBlock x:Name="LocalStoneNeuralError" Visibility="Collapsed" TextWrapping="Wrap" FontSize="13" Foreground="#F44336" Margin="0,12,0,0" />
                                     <WrapPanel Margin="0,12,0,4">
@@ -1375,7 +1376,7 @@
                                         <Button Content="再確認" Style="{StaticResource SpeechActionButtonStyle}" Foreground="#F5F1F7"
                                                 BorderBrush="#817A84" Click="RefreshSharedSpeech" Margin="0,0,0,8" />
                                     </WrapPanel>
-                                    <TextBlock Text="導入後はアプリを再起動してください。タヌキ丼未検出時はモデルを読み込みません。"
+                                    <TextBlock x:Name="SharedSpeechSetupNote" Text="導入後はアプリを再起動してください。タヌキ丼未検出時はモデルを読み込みません。"
                                                TextWrapping="Wrap" FontSize="12" Foreground="#B7AABD" LineHeight="20" />
                                 </StackPanel>
                             </StackPanel>

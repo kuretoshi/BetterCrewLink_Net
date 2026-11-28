@@ -10,7 +10,8 @@ public static class LocalStoneSpeech
     public static string Error { get; private set; } = "";
     private static readonly object StatusGate = new();
     private static long nextCheck;
-    private static bool available, enabled, runtimeInstalled;
+    private static bool available, enabled, runtimeInstalled, modelAvailable;
+    public static bool ModelAvailable { get { Refresh(); return modelAvailable; } }
     public static bool RuntimeInstalled { get { Refresh(); return runtimeInstalled; } }
     public static void RefreshStatus() => Refresh(true);
     private static void Refresh(bool force = false)
@@ -19,9 +20,9 @@ public static class LocalStoneSpeech
         {
             if (!force && Environment.TickCount64 < nextCheck) return;
             nextCheck = Environment.TickCount64 + 500;
-            available = new[] { "runtime/TanukiSpeechWorker.exe", "runtime/sherpa-onnx-c-api.dll", "runtime/onnxruntime.dll", "sensevoice/model.int8.onnx", "sensevoice/tokens.txt", "silero_vad.onnx" }.All(p => File.Exists(Path.Combine(Root, p)));
+            modelAvailable = new[] { "runtime/TanukiSpeechWorker.exe", "runtime/sherpa-onnx-c-api.dll", "runtime/onnxruntime.dll", "sensevoice/model.int8.onnx", "sensevoice/tokens.txt", "silero_vad.onnx" }.All(p => File.Exists(Path.Combine(Root, p)));
             runtimeInstalled = VcRuntime.Installed(force);
-            available = available && runtimeInstalled;
+            available = modelAvailable && runtimeInstalled;
             try { using var json=JsonDocument.Parse(File.ReadAllText(Path.Combine(Root,"preferences.json"))); enabled=available&&json.RootElement.GetProperty("enabled").GetBoolean(); } catch { enabled=available; }
         }
     }
