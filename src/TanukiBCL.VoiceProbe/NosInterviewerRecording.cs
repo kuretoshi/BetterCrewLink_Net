@@ -11,9 +11,11 @@ internal sealed class NosInterviewerRecording(Func<long>? monotonicClock = null)
     private readonly Dictionary<int, Slot> slots = [];
     private bool audible;
     public WaveFormat WaveFormat { get; } = WaveFormat.CreateIeeeFloatWaveFormat(Rate, 2);
-    private sealed class Slot(NosInterviewState entry, long start)
+    private sealed class Slot(NosInterviewState entry, long start, long seen)
     {
         public NosInterviewState Entry = entry;
+        public bool Available = true;
+        public long LastSeen = seen;
         public readonly float[] Data = new float[(int)Math.Ceiling(entry.Seconds * Rate)];
         public readonly long Start = start;
         public long End = start + (long)(entry.Seconds * 1000);
@@ -31,7 +33,12 @@ internal sealed class NosInterviewerRecording(Func<long>? monotonicClock = null)
             audible = canHear;
             var valid = active ? entries.Where(e => e.IsValid(now)).Take(32).ToArray() : [];
             var retained = valid.Select(e => e.PlayerId).ToHashSet();
-            foreach (var id in slots.Keys.Where(id => !retained.Contains(id)).ToArray()) slots.Remove(id);
+            foreach (var id in slots.Keys.Where(id => !retained.Contains(id)).ToArray())
+            {
+                var slot = slots[id];
+                slot.Available = false; slot.Playing = false;
+                if (!active || now < slot.LastSeen || now - slot.LastSeen > 2000) slots.Remove(id);
+            }
             foreach (var entry in valid) UpdateSlot(entry, meeting, now);
         }
     }
@@ -39,9 +46,10 @@ internal sealed class NosInterviewerRecording(Func<long>? monotonicClock = null)
     {
         if (!slots.TryGetValue(entry.PlayerId, out var slot) || slot.Entry.Started != entry.Started)
         {
-            slot = new Slot(entry, clock() - (now - entry.Started));
+            slot = new Slot(entry, clock() - (now - entry.Started), now);
             slots[entry.PlayerId] = slot;
         }
+        slot.Available = true; slot.LastSeen = now;
         slot.Entry = entry;
         slot.End = slot.Start + (entry.Stopped > 0 ? entry.Stopped - entry.Started : (long)(entry.Seconds * 1000));
         if (!meeting) { slot.Playing = false; slot.Handled = entry.PlayStarted; return; }
@@ -63,7 +71,7 @@ internal sealed class NosInterviewerRecording(Func<long>? monotonicClock = null)
     private void RecordSlot(Slot slot, int id, ReadOnlySpan<short> pcm, int channels)
     {
         int frames = pcm.Length / channels;
-        if (!slot.Entry.Visible.Contains(id) || clock() - frames * 1000L / Rate >= slot.End) return;
+        if (!slot.Available || !slot.Entry.Visible.Contains(id) || clock() - frames * 1000L / Rate >= slot.End) return;
         int offset = (int)((clock() - slot.Start) * (Rate / 1000)) - frames;
         if (slot.Positions.TryGetValue(id, out var previous)) offset = Math.Max(offset, previous);
         int limit = Math.Min(slot.Data.Length, (int)((slot.End - slot.Start) * (Rate / 1000)));

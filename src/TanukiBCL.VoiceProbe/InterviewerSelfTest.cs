@@ -47,6 +47,30 @@ internal static class InterviewerSelfTest
         check("Interviewer: deafen prevents playback", true, buffer.All(v => v == 0));
         audio.Clear(); audio.Read(buffer, 0, buffer.Length);
         check("Interviewer: game end clears recordings", true, buffer.All(v => v == 0));
+        long gapClock = 5000;
+        var gapAudio = new NosInterviewerRecording(() => gapClock);
+        var gapEntry = new NosInterviewState { PlayerId = 7, Started = 40000, Seconds = 1, Visible = [1] };
+        gapAudio.Update([gapEntry], true, false, true, 40000);
+        gapClock = 5010;
+        gapAudio.Record(1, Enumerable.Repeat((short)16384, 480).ToArray(), 1);
+        gapAudio.Update([], true, false, true, 40020);
+        gapClock = 5020;
+        gapAudio.Record(1, Enumerable.Repeat((short)30000, 480).ToArray(), 1);
+        gapEntry.Stopped = 41000; gapEntry.Visible = [];
+        gapAudio.Update([gapEntry], true, true, true, 41100);
+        gapEntry.PlayStarted = 41200;
+        gapAudio.Update([gapEntry], true, true, true, 41200);
+        gapAudio.Read(buffer, 0, buffer.Length);
+        check("Interviewer: short IPC gap preserves earlier PCM", true, buffer.Take(960).All(v => v == .5f));
+        check("Interviewer: no PCM is captured while state is missing", true, buffer.Skip(960).All(v => v == 0));
+        gapAudio.Update([], true, true, true, 41300);
+        gapAudio.Update([], true, true, true, 43500);
+        gapEntry.PlayStarted = 0;
+        gapAudio.Update([gapEntry], true, true, true, 43600);
+        gapEntry.PlayStarted = 43700;
+        gapAudio.Update([gapEntry], true, true, true, 43700);
+        gapAudio.Read(buffer, 0, buffer.Length);
+        check("Interviewer: long IPC gap purges earlier PCM", true, buffer.All(v => v == 0));
         VerifyReader(check);
     }
     private static void VerifyReader(Action<string, bool, bool> check)

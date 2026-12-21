@@ -277,8 +277,35 @@ internal sealed class NosHeroSpeech : IDisposable
     internal static bool RecogniseHere(bool local, bool host, string? platform) => local || host && platform is "web" or "mobile";
     private static string Normalise(string text) => new(Regex.Replace(text.Normalize(NormalizationForm.FormKC).ToLowerInvariant(), @"[\s、。！!？?・]", "")
         .Select(c => c is >= 'ァ' and <= 'ヶ' ? (char)(c - 0x60) : c).ToArray());
-    internal static bool HeardForbiddenWord(string text, string[] words, bool final) => final && text.Length <= 4096 &&
-        words.Any(w => Normalise(w).Length >= 2 && Normalise(text).Contains(Normalise(w)));
+    internal static bool HeardForbiddenWord(string text, string[] words, bool final)
+    {
+        if (!final || text.Length > 4096) return false;
+        if (new[] { text }.Concat(words).Any(t => Regex.IsMatch(t, @"[\p{IsCJKUnifiedIdeographs}々〆]")))
+        {
+            if (!OperatingSystem.IsWindows()) return false;
+            try
+            {
+                var readings = JapaneseReading.Read(new[] { text }.Concat(words).ToArray());
+                text = readings[0];
+                words = readings.Skip(1).Where(t => !Regex.IsMatch(t, @"[\p{IsCJKUnifiedIdeographs}々〆]")).ToArray();
+            }
+            catch { return false; }
+        }
+        string normal = NormaliseForbidden(text);
+        return words.Any(w => { string word = NormaliseForbidden(w); return word.Length >= 2 && normal.Contains(word); });
+    }
+    private static string NormaliseForbidden(string text)
+    {
+        // Keep kana long-vowel spelling equivalent only for NG matching.
+        string[] groups = ["ぁあかがさざただなはばぱまゃやらゎわゕ", "ぃいきぎしじちぢにひびぴみりゐ", "ぅうくぐすずつづぬふぶぷむゅゆるゔ", "ぇえけげせぜてでねへべぺめれゑゖ", "ぉおこごそぞとどのほぼぽもょよろを"];
+        var result = new StringBuilder();
+        foreach (char c in Normalise(text))
+        {
+            int vowel = (c == 'ー' || c == 'う') && result.Length > 0 ? Array.FindIndex(groups, group => group.Contains(result[result.Length - 1])) : -1;
+            result.Append(c == 'ー' && vowel >= 0 ? "あいうえお"[vowel] : c == 'う' && vowel == 4 ? 'お' : c);
+        }
+        return result.ToString();
+    }
     internal static bool HeardHenshin(string text, bool final = true)
     {
         string normalized = Regex.Replace(text.Normalize(NormalizationForm.FormKC), @"[\s、。！!？?・]", "");

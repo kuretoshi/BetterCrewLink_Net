@@ -20,6 +20,21 @@ internal static class DistributedSpeechSelfTest
         Check(!NosHeroSpeech.HeardForbiddenWord("今から投票します", ["タスク", "たすく"], true), "A sentence without the assigned NG word cannot kill");
         Check(!NosHeroSpeech.HeardForbiddenWord("タスク", ["タスク"], false), "Partial text cannot kill");
         Check(!NosHeroSpeech.HeardForbiddenWord("タスク", ["投票"], true), "Other player's word does not match");
+        Check(NosHeroSpeech.HeardForbiddenWord("ジールと申します", ["ジイル"], true), "Observed shared-model long vowel spelling");
+        Check(NosHeroSpeech.HeardForbiddenWord("ジイルと申します", ["ジール"], true), "Long vowel matching in either direction");
+        foreach (string other in new[] { "ジルと申します", "ジエルと申します", "ジュールと申します" })
+            Check(!NosHeroSpeech.HeardForbiddenWord(other, ["ジイル"], true), "Different pronunciation remains unmatched");
+        Check(!NosHeroSpeech.HeardForbiddenWord("ジールと申します", ["ジイル"], false), "Partial long vowel result cannot kill");
+        Check(NosHeroSpeech.HeardForbiddenWord("これは醤油です", ["醤油"], true), "Soy sauce in a full sentence");
+        Check(NosHeroSpeech.HeardForbiddenWord("これは鶏肉です", ["とりにく"], true), "Kanji ASR matches a hiragana NG word");
+        Check(NosHeroSpeech.HeardForbiddenWord("これはとりにくです", ["鶏肉"], true), "Kanji NG word matches hiragana ASR");
+        Check(NosHeroSpeech.HeardForbiddenWord("これはしょーゆです", ["醤油"], true), "Kanji word is converted before long vowel matching");
+        Check(!NosHeroSpeech.HeardForbiddenWord("これは豚肉です", ["とりにく"], true), "Different reading cannot cause a death");
+        Check(NosHeroSpeech.HeardForbiddenWord("これはしょうゆです", ["醤油", "しょうゆ"], true), "Explicit kanji reading supports kana transcription");
+        Check(NosHeroSpeech.HeardForbiddenWord("これはしょーゆです", ["醤油", "しょうゆ"], true), "Soy reading accepts prolonged o");
+        Check(NosHeroSpeech.HeardForbiddenWord("しょうゆの場合です", ["しょーゆ"], true), "Prolonged o equivalence is symmetric");
+        Check(!NosHeroSpeech.HeardForbiddenWord("これはしおです", ["醤油", "しょうゆ"], true), "A different condiment cannot cause an NG death");
+        Check(!NosHeroSpeech.HeardTransformation("ジール", ["ジイル"], true), "Hero matching is unchanged");
         Check(NosHeroSpeech.HeardTransformation("蒸着", ["蒸着", "じょうちゃく"], true), "Custom hero keyword");
         Check(NosHeroSpeech.HeardTransformation("ジョウ チャク", ["蒸着", "じょうちゃく"], false), "Custom reading and partial recognition");
         foreach (var words in new[] { new[] { "蒸着", "じょうちゃく" }, new[] { "蒸着" }, new[] { "蒸着", "ジョウチャク" } })
@@ -83,7 +98,7 @@ internal static class DistributedSpeechSelfTest
         Check(!NosHeroSpeech.SameLive(ng, ng with { Expires = 5000, Request = 2 }, 3000), "Changed request rejects stale result");
         Check(NosHeroSpeech.HeardTransformation("変信", ["変身"], true), "SenseVoice default homophone");
         Check(!NosHeroSpeech.HeardTransformation("Hey Siri", ["変身"], true), "Unrelated phrase cannot transform");
-        Check(!NosHeroSpeech.HeardForbiddenWord("変信", ["変身"], true), "No fuzzy correction for NG deaths");
+        Check(NosHeroSpeech.HeardForbiddenWord("変信", ["変身"], true), "NG comparison uses the same hiragana reading even for homophones");
     }
     private static void CheckVoiceStone()
     {
