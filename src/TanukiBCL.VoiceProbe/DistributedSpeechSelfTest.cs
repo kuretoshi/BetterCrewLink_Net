@@ -12,6 +12,12 @@ internal static class DistributedSpeechSelfTest
             Check(NosHeroSpeech.RecogniseHere(false, host, platform) == (host && platform is "web" or "mobile"), "Remote routing");
         }
         Check(NosHeroSpeech.HeardForbiddenWord("イン ポスターだ", ["いんぽすたー"], true), "Kana and spaces");
+        foreach (string sentence in new[] { "タスクを終わらせます", "今からタスクを終わらせます", "最後に残ったのはタスク", "今から、タ ス クを終わらせます！", "いまからたすくをおわらせます" })
+        {
+            Check(NosHeroSpeech.HeardForbiddenWord(sentence, ["タスク", "たすく"], true), "Assigned NG word anywhere in a complete sentence");
+            Check(!NosHeroSpeech.HeardForbiddenWord(sentence, ["タスク", "たすく"], false), "An unfinished sentence cannot kill");
+        }
+        Check(!NosHeroSpeech.HeardForbiddenWord("今から投票します", ["タスク", "たすく"], true), "A sentence without the assigned NG word cannot kill");
         Check(!NosHeroSpeech.HeardForbiddenWord("タスク", ["タスク"], false), "Partial text cannot kill");
         Check(!NosHeroSpeech.HeardForbiddenWord("タスク", ["投票"], true), "Other player's word does not match");
         Check(NosHeroSpeech.HeardTransformation("蒸着", ["蒸着", "じょうちゃく"], true), "Custom hero keyword");
