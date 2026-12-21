@@ -299,7 +299,9 @@ internal sealed class NosHeroSpeech : IDisposable
         // Keep kana long-vowel spelling equivalent only for NG matching.
         string[] groups = ["ぁあかがさざただなはばぱまゃやらゎわゕ", "ぃいきぎしじちぢにひびぴみりゐ", "ぅうくぐすずつづぬふぶぷむゅゆるゔ", "ぇえけげせぜてでねへべぺめれゑゖ", "ぉおこごそぞとどのほぼぽもょよろを"];
         var result = new StringBuilder();
-        foreach (char c in Normalise(text))
+        // IME keeps NG as Latin letters; expand only the standalone initialism.
+        string reading = Regex.Replace(Normalise(text), @"(^|[^a-z])ng(?=$|[^a-z])", "$1えぬじー");
+        foreach (char c in reading)
         {
             int vowel = (c == 'ー' || c == 'う') && result.Length > 0 ? Array.FindIndex(groups, group => group.Contains(result[result.Length - 1])) : -1;
             result.Append(c == 'ー' && vowel >= 0 ? "あいうえお"[vowel] : c == 'う' && vowel == 4 ? 'お' : c);

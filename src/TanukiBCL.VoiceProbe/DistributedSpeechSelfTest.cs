@@ -12,6 +12,12 @@ internal static class DistributedSpeechSelfTest
             Check(NosHeroSpeech.RecogniseHere(false, host, platform) == (host && platform is "web" or "mobile"), "Remote routing");
         }
         Check(NosHeroSpeech.HeardForbiddenWord("イン ポスターだ", ["いんぽすたー"], true), "Kana and spaces");
+        foreach (string text in new[] { "エヌジーワード", "えぬじいわーど", "これはエヌ・ジー ワードです", "Ｎ Ｇワード" })
+            Check(NosHeroSpeech.HeardForbiddenWord(text, ["NGワード"], true), "NG initialism matches its Japanese reading");
+        Check(NosHeroSpeech.HeardForbiddenWord("これはNGワードです", ["えぬじーわーど"], true), "Initialism matching is symmetric");
+        foreach (string text in new[] { "エヌワード", "エムジーワード", "songワード" })
+            Check(!NosHeroSpeech.HeardForbiddenWord(text, ["NGワード"], true), "Different letters and English suffixes cannot kill");
+        Check(!NosHeroSpeech.HeardForbiddenWord("エヌジーワード", ["NGワード"], false), "Partial initialism result cannot kill");
         foreach (string sentence in new[] { "タスクを終わらせます", "今からタスクを終わらせます", "最後に残ったのはタスク", "今から、タ ス クを終わらせます！", "いまからたすくをおわらせます" })
         {
             Check(NosHeroSpeech.HeardForbiddenWord(sentence, ["タスク", "たすく"], true), "Assigned NG word anywhere in a complete sentence");
