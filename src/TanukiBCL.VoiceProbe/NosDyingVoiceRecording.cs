@@ -22,9 +22,13 @@ internal sealed class NosDyingVoiceRecording : ISampleProvider
     internal int RecordedSamples { get { lock (gate) return samples; } }
     internal bool IsPlaying { get { lock (gate) return playing; } }
 
-    internal static bool InRange(NosDyingVoiceState? entry, Player listener, GameState state) =>
-        entry is not null && state == GameState.Tasks && !listener.IsDead && !listener.Disconnected &&
-        Math.Sqrt(Math.Pow(listener.X - entry.X, 2) + Math.Pow(listener.Y - entry.Y, 2)) <= entry.Range;
+    internal static double DistanceGain(NosDyingVoiceState? entry, Player listener, GameState state)
+    {
+        if (entry is null || state != GameState.Tasks || listener.Disconnected || !double.IsFinite(entry.Range) || entry.Range <= 0) return 0;
+        double distance = Math.Sqrt(Math.Pow(listener.X - entry.X, 2) + Math.Pow(listener.Y - entry.Y, 2));
+        return double.IsFinite(distance) ? Math.Max(0, 1 - distance / entry.Range) : 0;
+    }
+    internal static bool InRange(NosDyingVoiceState? entry, Player listener, GameState state) => DistanceGain(entry, listener, state) > 0;
 
     public void Update(NosDyingVoiceState? entry, bool active, bool near, double playbackVolume, long now)
     {

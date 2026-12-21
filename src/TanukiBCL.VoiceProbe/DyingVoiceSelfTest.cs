@@ -11,8 +11,16 @@ internal static class DyingVoiceSelfTest
         var listener = new Player { X = 1, Y = 2 };
         check("Dying voice: living listener enters range", true, NosDyingVoiceRecording.InRange(entry, listener, GameState.Tasks));
         listener.IsDead = true;
-        check("Dying voice: ghosts cannot trigger", false, NosDyingVoiceRecording.InRange(entry, listener, GameState.Tasks));
+        check("Dying voice: ghosts can hear nearby messages", true, NosDyingVoiceRecording.InRange(entry, listener, GameState.Tasks));
+        listener.X = 2.25f;
+        check("Dying voice: halfway distance halves ghost volume", true, NosDyingVoiceRecording.DistanceGain(entry, listener, GameState.Tasks) == .5);
         listener.IsDead = false;
+        check("Dying voice: living listeners have the same falloff", true, NosDyingVoiceRecording.DistanceGain(entry, listener, GameState.Tasks) == .5);
+        listener.X = 3.499f;
+        check("Dying voice: volume approaches zero before the boundary", true, NosDyingVoiceRecording.DistanceGain(entry, listener, GameState.Tasks) is > 0 and < .001);
+        listener.X = 3.5f;
+        check("Dying voice: boundary is silent", true, NosDyingVoiceRecording.DistanceGain(entry, listener, GameState.Tasks) == 0);
+        listener.X = 1;
         check("Dying voice: meeting cannot trigger", false, NosDyingVoiceRecording.InRange(entry, listener, GameState.Discussion));
         listener.X = 10;
         check("Dying voice: distant listener cannot trigger", false, NosDyingVoiceRecording.InRange(entry, listener, GameState.Tasks));

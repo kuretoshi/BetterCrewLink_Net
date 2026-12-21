@@ -2197,11 +2197,12 @@ internal sealed class VoiceServerProbe : IAsyncDisposable
             SpatialVoicePolicy.IsGluttonySwallowed(currentGameState, other) &&
             spatialVoiceSettings.NosGluttonySwallowVoice == "quiet");
         var dyingVoice = currentGameState.NosDyingVoices.FirstOrDefault(entry => entry.PlayerId == other.Id);
+        double dyingVoiceGain = NosDyingVoiceRecording.DistanceGain(dyingVoice, me, currentGameState.GameState);
         audioSession?.UpdatePeerDyingVoice(socketId, dyingVoice,
             currentGameState.Mod == AmongUsModType.NebulaOnTheShip &&
             currentGameState.GameState is GameState.Tasks or GameState.Discussion &&
             other.IsDead && !other.Disconnected && !playerConfig.IsMuted,
-            NosDyingVoiceRecording.InRange(dyingVoice, me, currentGameState.GameState), playerConfig.Volume);
+            dyingVoiceGain > 0, playerConfig.Volume * dyingVoiceGain);
         PeerMixChanged?.Invoke(clientId, mix);
     }
 
