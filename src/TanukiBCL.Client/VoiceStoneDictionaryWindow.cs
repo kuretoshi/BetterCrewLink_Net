@@ -31,7 +31,7 @@ public sealed class VoiceStoneDictionaryWindow : Window
         { input.Background = new SolidColorBrush(Color.FromRgb(47, 41, 55)); input.Foreground = Brushes.White; input.BorderBrush = Brushes.Gray; input.Padding = new(8); }
         var panel = new StackPanel { Margin = new(20) };
         panel.Children.Add(new TextBlock { Text = Title, FontSize = 20, FontWeight = FontWeights.SemiBold, Margin = new(0, 0, 0, 12) });
-        panel.Children.Add(Description("登録した単語名と読み方を、変身・NGワード・音声認証・ボイスストーンの判定に共通で使用します。ボイスストーンは部屋の文字数上限を超える語を採用しません。"));
+        panel.Children.Add(Description("登録した単語名と読み方を、変身・NGワード・音声認証・ボイスストーンの判定に共通で使用します。ボイスストーンは文章を補正した後、先頭から部屋の設定文字数分を採用します。"));
         panel.Children.Add(Description("単語名（1〜12文字、空白・記号は不可）")); panel.Children.Add(word);
         panel.Children.Add(Description("読み方（任意。改行で区切って3件まで）")); panel.Children.Add(readings);
         AutomationProperties.SetName(word, "単語名"); AutomationProperties.SetName(readings, "読み方");

@@ -270,8 +270,8 @@ internal sealed class NosHeroSpeech : IDisposable
     }
     private void AcceptStone(PlayerRequest job, JsonElement? tokens, bool final)
     {
-        var registered = final ? VoiceStoneDictionaryStore.SelectTokens(tokens, final, job.MaxCharacters, VoiceStoneDictionaryStore.ForRoom(descriptor?.StoneDictionary)) : (Matched: false, Word: (string?)null);
-        string? word = registered.Matched ? registered.Word : VoiceStoneSpeech.Extract(tokens, final, job.MaxCharacters);
+        string? transcript = VoiceStoneSpeech.Transcript(tokens, final);
+        string? word = transcript == null ? null : VoiceStoneDictionaryStore.StoneText(transcript, job.MaxCharacters, VoiceStoneDictionaryStore.ForRoom(descriptor?.StoneDictionary));
         if (word == null) return;
         handled.Add(Key(job));
         SendWord(job, word);

@@ -110,7 +110,7 @@ internal static class DistributedSpeechSelfTest
     {
         void Check(bool ok, string name) { if (!ok) throw new InvalidOperationException(name); }
         using var tokens = System.Text.Json.JsonDocument.Parse("""[{"word":"えっと","conf":0.9},{"word":"猫","conf":0.95},{"word":"です","conf":1}]""");
-        Check(VoiceStoneSpeech.Extract(tokens.RootElement, true, 8) == "猫", "One token, not the whole sentence");
+        Check(VoiceStoneSpeech.Extract(tokens.RootElement, true, 8) == "えっと猫です", "Sentence prefix crosses token boundaries");
         Check(VoiceStoneSpeech.Extract(tokens.RootElement, false, 8) == null, "Partial speech never petrifies");
         Check(VoiceStoneSpeech.Extract(null, true, 8) == null, "No fallback to transcript");
         Check(!VoiceStoneSpeech.ValidWord("猫 犬", 8) && !VoiceStoneSpeech.ValidWord("<猫>", 8), "No multiword or markup");

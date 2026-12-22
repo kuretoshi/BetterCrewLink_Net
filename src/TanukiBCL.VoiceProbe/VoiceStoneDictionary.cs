@@ -58,6 +58,25 @@ public sealed class VoiceStoneDictionaryStore(string directory)
     }
 
     private static string SpeechKey(string text) => new(MatchText(text).Select(c => c is >= (char)0x30a1 and <= (char)0x30f6 ? (char)(c - 0x60) : c).ToArray());
+    internal static string? StoneText(string text, int maximum, VoiceStoneDictionaryData dictionary)
+    {
+        if (text.Length > 4096 || text.EnumerateRunes().Any(r => Rune.IsControl(r) || Rune.GetUnicodeCategory(r) == UnicodeCategory.Format || r.Value is '<' or '>')) return null;
+        string[] source;
+        try { source = text.Normalize(NormalizationForm.FormKC).EnumerateRunes().Where(r => !Rune.IsWhiteSpace(r)).Select(r => r.ToString()).ToArray(); }
+        catch (ArgumentException) { return null; }
+        var choices = dictionary.Entries.SelectMany(entry => new[] { entry.Word }.Concat(entry.Readings)
+            .Select(alias => (From: SpeechKey(alias), Length: alias.Normalize(NormalizationForm.FormKC).EnumerateRunes().Count(r => !Rune.IsWhiteSpace(r)), To: entry.Word)))
+            .OrderByDescending(p => p.Length).ToArray();
+        var result = new StringBuilder();
+        for (int offset = 0; offset < source.Length;)
+        {
+            var match = choices.FirstOrDefault(p => p.From.Length > 0 && SpeechKey(string.Concat(source.Skip(offset).Take(p.Length))) == p.From);
+            result.Append(match.From == null ? source[offset] : match.To);
+            offset += match.From == null ? 1 : match.Length;
+            if (result.Length > 4096) return null;
+        }
+        return VoiceStoneSpeech.Prefix(result.ToString(), maximum);
+    }
     public static string Apply(string text, VoiceStoneDictionaryData dictionary, bool reading = false)
     {
         if (text.Length > 4096) return "";

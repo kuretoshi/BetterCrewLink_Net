@@ -38,6 +38,11 @@ internal static class VoiceStoneDictionarySelfTest
         participant.IsHost=true;Check(VoiceStoneDictionaryAccess.Editable(participant), "Host can edit");
         var sharedWords = Parse("""{"schema":1,"entries":[{"word":"醤油","readings":["しょうゆ","しょーゆ"]},{"word":"変身","readings":["へんちん"]},{"word":"蒸着","readings":["ちゃくそう"]},{"word":"承認","readings":["しょうにんです"]}]}""");
         Check(VoiceStoneDictionaryStore.Apply("ショーユとしょうゆ",sharedWords)=="醤油と醤油", "Multiple registered readings and katakana");
+        Check(VoiceStoneDictionaryStore.StoneText("ぼくはしょーゆが好き",6,sharedWords)=="ぼくは醤油が", "Stone uses the sentence prefix after dictionary correction");
+        Check(VoiceStoneSpeech.Prefix("インポスターが来た",8)=="インポスターが来", "Prefix crosses word boundaries");
+        Check(VoiceStoneSpeech.Prefix("𠮷野家です",1)=="𠮷", "Prefix does not split Unicode scalars");
+        Check(VoiceStoneSpeech.Prefix("えっと、猫です。",8)=="えっと猫です", "Punctuation is excluded, not function words");
+        Check(VoiceStoneSpeech.Prefix("猫\n犬",8)==null && VoiceStoneSpeech.Prefix("<b>猫",8)==null, "Malformed transcripts cannot be placed");
         var katakana = Parse("""{"schema":1,"entries":[{"word":"醤油","readings":["ショーユ"]}]}""");
         Check(VoiceStoneDictionaryStore.Select("しょーゆ", 4, katakana).Word == "醤油", "Stone also folds registered katakana readings");
         Check(NosHeroSpeech.HeardForbiddenWord("しょーゆです", ["醤油"], true, sharedWords), "NG uses dictionary without relying on IME");

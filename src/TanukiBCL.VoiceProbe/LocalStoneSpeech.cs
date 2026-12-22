@@ -62,10 +62,7 @@ public static class LocalStoneSpeech
             Error = "";
             if (text) { string? transcript = result.RootElement.GetProperty("text").GetString(); return transcript is { Length: <= 4096 } ? transcript : null; }
             string transcriptForStone = result.RootElement.TryGetProperty("text", out var full) && full.ValueKind == JsonValueKind.String ? full.GetString() ?? "" : "";
-            var registered = VoiceStoneDictionaryStore.Select(transcriptForStone, maximum, dictionary ?? VoiceStoneDictionaryStore.Empty);
-            if (registered.Matched) return registered.Word;
-            string? word = result.RootElement.GetProperty("word").GetString();
-            return VoiceStoneSpeech.ValidWord(word, maximum) ? word : null;
+            return VoiceStoneDictionaryStore.StoneText(transcriptForStone, maximum, dictionary ?? VoiceStoneDictionaryStore.Empty);
         }
         catch (OperationCanceledException) { Stop(); return null; }
         catch (Exception ex) when (ex is IOException or JsonException or InvalidOperationException or System.ComponentModel.Win32Exception)
