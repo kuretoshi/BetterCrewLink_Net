@@ -1,0 +1,60 @@
+using System.Text.Json;
+
+namespace TanukiBCL.VoiceProbe;
+
+internal static class VoiceStoneDictionarySelfTest
+{
+    public static int Run()
+    {
+        static VoiceStoneDictionaryData Parse(string json) { using var document = JsonDocument.Parse(json); return VoiceStoneDictionaryStore.Parse(document.RootElement); }
+        static void Check(bool condition, string message) { if (!condition) throw new InvalidOperationException(message); }
+        var data = Parse("""{"schema":1,"entries":[{"word":"もち"},{"word":"もちの神","readings":["もちのかみ"]},{"word":"ＮＧ","readings":["えぬじー"]}]}""");
+        foreach (string text in new[] { "もちの神", "えっと、もちの神です", "もちの 神", "もちのかみ" })
+            Check(VoiceStoneDictionaryStore.Select(text, 4, data) == (true, "もちの神"), "Compound/reading selection");
+        Check(VoiceStoneDictionaryStore.Select("もちの神", 3, data) == (true, null), "No prefix fallback above room limit");
+        Check(VoiceStoneDictionaryStore.Select("別の言葉", 12, data) == (false, null), "Unregistered fallback");
+        Check(VoiceStoneDictionaryStore.Select("NGよりもちの神", 12, data) == (true, "NG"), "Leftmost normalized spelling");
+        using var tokens = JsonDocument.Parse("""[{"word":"もちの","conf":0.9},{"word":"神","conf":0.95}]""");
+        using var uncertain = JsonDocument.Parse("""[{"word":"もちの","conf":0.9},{"word":"神","conf":0.2}]""");
+        Check(VoiceStoneDictionaryStore.SelectTokens(tokens.RootElement, true, 4, data) == (true, "もちの神"), "Whole confident compound");
+        Check(VoiceStoneDictionaryStore.SelectTokens(tokens.RootElement, false, 4, data) == (false, null), "No partial result");
+        Check(VoiceStoneDictionaryStore.SelectTokens(uncertain.RootElement, true, 4, data) == (true, null), "Keep confidence requirement");
+        foreach (string bad in new[] { """{"schema":2,"entries":[]}""", """{"schema":1,"entries":[{"word":"猫 犬"}]}""", """{"schema":1,"entries":[{"word":"NG"},{"word":"ｎｇ"}]}""" })
+        {
+            bool rejected = false; try { Parse(bad); } catch (ArgumentException) { rejected = true; }
+            Check(rejected, "Invalid dictionary rejected");
+        }
+        using var shared = JsonDocument.Parse("""{"schema":1,"entries":[{"word":"もちの神","readings":[]}],"ready":true,"revision":1}""");
+        Check(VoiceStoneDictionaryStore.ValidRoom(shared.RootElement), "Valid room metadata");
+        Check(VoiceStoneDictionaryStore.ForRoom(shared.RootElement).Entries[0].Word == "もちの神", "Recognition uses room snapshot");
+        Check(VoiceStoneDictionaryStore.ForRoom(null).Entries.Length == 0, "No private dictionary fallback before sync");
+        using var waiting = JsonDocument.Parse("""{"schema":1,"entries":[{"word":"もちの神"}],"ready":false,"revision":0}""");
+        Check(VoiceStoneDictionaryStore.ForRoom(waiting.RootElement).Entries.Length == 0, "Wait for host snapshot");
+        var participant = new GameMemory.AmongUsState { GameState = GameMemory.GameState.Lobby, IsHost = false };
+        Check(!VoiceStoneDictionaryAccess.Editable(participant), "Participant readonly");
+        Check(VoiceStoneDictionaryAccess.Read(participant).Dictionary.Entries.Length == 0, "Participant has no private fallback");
+        bool denied=false; try { VoiceStoneDictionaryAccess.Save(participant, data); } catch(InvalidOperationException) { denied=true; }
+        Check(denied, "Participant save rejected before touching storage");
+        participant.IsHost=true;Check(VoiceStoneDictionaryAccess.Editable(participant), "Host can edit");
+        string directory = Path.Combine(Path.GetTempPath(), "tanuki-dictionary-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            var store = new VoiceStoneDictionaryStore(directory);
+            Check(store.Load().Entries.Length == 0, "Missing file starts empty");
+            store.Save(data); Check(store.Load().Entries.Length == 3, "Shared-file round trip");
+            string path = Path.Combine(directory, "VoiceStoneDictionary.json");
+            byte[] before = File.ReadAllBytes(path);
+            bool rejected = false;
+            try { store.Save(new(1, [new("<猫>", [])])); } catch (ArgumentException) { rejected = true; }
+            Check(rejected && File.ReadAllBytes(path).SequenceEqual(before), "Invalid edits preserve saved words");
+            File.WriteAllBytes(path, new byte[VoiceStoneDictionaryStore.MaximumBytes + 1]);
+            rejected = false; try { store.Load(); } catch (InvalidDataException) { rejected = true; }
+            Check(rejected, "Read limit");
+            store.Save(data); Check(Directory.GetFiles(directory).Length == 1, "Temporary files cleaned");
+        }
+        finally { foreach (string file in Directory.GetFiles(directory)) File.Delete(file); Directory.Delete(directory); }
+        Console.WriteLine("PASS: Voice Stone dictionary compounds, aliases, limits, confidence and isolated storage.");
+        return 0;
+    }
+}

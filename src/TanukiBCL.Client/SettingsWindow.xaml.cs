@@ -18,6 +18,7 @@ namespace TanukiBCL.Client;
 
 public partial class SettingsWindow : Window
 {
+    private void OpenVoiceStoneDictionary(object sender, RoutedEventArgs e) => new VoiceStoneDictionaryWindow(() => currentGameState) { Owner = this }.ShowDialog();
     private bool refreshingLocalSpeech;
     private void RefreshSharedSpeech(object sender, RoutedEventArgs e) => RefreshSharedSpeech();
     private void RefreshSharedSpeech()

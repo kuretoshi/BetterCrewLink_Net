@@ -1376,6 +1376,8 @@
                                         <Button Content="再確認" Style="{StaticResource SpeechActionButtonStyle}" Foreground="#F5F1F7"
                                                 BorderBrush="#817A84" Click="RefreshSharedSpeech" Margin="0,0,0,8" />
                                     </WrapPanel>
+                                    <Button Content="ボイスストーンの登録辞書" Click="OpenVoiceStoneDictionary"
+                                            Style="{StaticResource SpeechActionButtonStyle}" HorizontalAlignment="Left" Margin="0,8,0,8" />
                                     <TextBlock x:Name="SharedSpeechSetupNote" Text="導入後はアプリを再起動してください。タヌキ丼未検出時はモデルを読み込みません。"
                                                TextWrapping="Wrap" FontSize="12" Foreground="#B7AABD" LineHeight="20" />
                                 </StackPanel>

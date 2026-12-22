@@ -37,7 +37,7 @@ public static class LocalStoneSpeech
     private static Process? process;
     private static long lastUsed;
     internal static Task<string?> TranscribeText(byte[] pcm, CancellationToken token) => Transcribe(pcm, 12, token, true);
-    internal static async Task<string?> Transcribe(byte[] pcm, int maximum, CancellationToken token, bool text = false)
+    internal static async Task<string?> Transcribe(byte[] pcm, int maximum, CancellationToken token, bool text = false, VoiceStoneDictionaryData? dictionary = null)
     {
         if (!Enabled || pcm.Length is < 3200 or > 320000) return null;
         await Gate.WaitAsync(token);
@@ -61,6 +61,9 @@ public static class LocalStoneSpeech
             if (result.RootElement.GetProperty("id").GetString() != id || result.RootElement.TryGetProperty("error", out _)) throw new IOException("Speech worker inference failed");
             Error = "";
             if (text) { string? transcript = result.RootElement.GetProperty("text").GetString(); return transcript is { Length: <= 4096 } ? transcript : null; }
+            string transcriptForStone = result.RootElement.TryGetProperty("text", out var full) && full.ValueKind == JsonValueKind.String ? full.GetString() ?? "" : "";
+            var registered = VoiceStoneDictionaryStore.Select(transcriptForStone, maximum, dictionary ?? VoiceStoneDictionaryStore.Empty);
+            if (registered.Matched) return registered.Word;
             string? word = result.RootElement.GetProperty("word").GetString();
             return VoiceStoneSpeech.ValidWord(word, maximum) ? word : null;
         }

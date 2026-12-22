@@ -4,7 +4,7 @@ using TanukiBCL.VoiceProbe.GameMemory;
 namespace TanukiBCL.VoiceProbe;
 
 internal sealed record NosAddonProfile(int Pid, string Session, long Sequence, long UnixMs,
-    string Phase, int LocalPlayer, bool Host, Dictionary<string, JsonElement> Channels)
+    string Phase, int LocalPlayer, bool Host, Dictionary<string, JsonElement> Channels, JsonElement? StoneDictionary = null)
 {
     internal static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web);
     internal List<T> Read<T>(string name) => Channels[name].Deserialize<List<T>>(Options) ?? [];
@@ -32,7 +32,9 @@ internal sealed record NosAddonProfile(int Pid, string Session, long Sequence, l
         if (channels["parrots"].ValueKind != JsonValueKind.Array || channels["parrots"].GetArrayLength() > 120) return null;
         channels["bits"] = source.TryGetProperty("bits", out var bits) ? bits.Clone() : JsonSerializer.SerializeToElement(Array.Empty<int>());
         if (channels["bits"].ValueKind != JsonValueKind.Array || channels["bits"].GetArrayLength() > 24) return null;
-        var profile = new NosAddonProfile(pid, token, sequence, time, phase, local, host, channels);
+        JsonElement? dictionary = value.TryGetProperty("stoneDictionary", out var dictionaryValue) ? dictionaryValue.Clone() : null;
+        if (dictionary.HasValue && !VoiceStoneDictionaryStore.ValidRoom(dictionary)) return null;
+        var profile = new NosAddonProfile(pid, token, sequence, time, phase, local, host, channels, dictionary);
         return profile.Valid(now) ? profile : null;
     }
     private bool ParrotsValid(long now)

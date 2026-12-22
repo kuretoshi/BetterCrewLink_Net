@@ -15,7 +15,7 @@ namespace TanukiBCL.VoiceProbe;
 internal sealed class NosHeroSpeech : IDisposable
 {
     internal sealed record PlayerRequest(int PlayerId, string Kind, int Request, long Expires, string[] Words, int MaxCharacters = 0, string? Recognizer = null, long RecordUntil = 0, long RecordStarted = 0);
-    internal sealed record Descriptor(int Protocol, int Pid, int Port, string Token, long Updated, PlayerRequest[] Players, bool Unified = false);
+    internal sealed record Descriptor(int Protocol, int Pid, int Port, string Token, long Updated, PlayerRequest[] Players, bool Unified = false, JsonElement? StoneDictionary = null);
     private sealed record Chunk(int Player, string Signature, long Time, short[] Samples, int Channels);
     private sealed class Capture(PlayerRequest[] jobs, string signature, VoskRecognizer? recognizer) : IDisposable
     {
@@ -154,7 +154,7 @@ internal sealed class NosHeroSpeech : IDisposable
     }
     internal static bool Valid(Descriptor? value, int pid, long now)
     {
-        if (value is null || value.Protocol != 2 || value.Pid != pid || value.Port is < 1 or > 65535 ||
+        if (value is null || value.StoneDictionary.HasValue && !VoiceStoneDictionaryStore.ValidRoom(value.StoneDictionary) || value.Protocol != 2 || value.Pid != pid || value.Port is < 1 or > 65535 ||
             value.Token is null || !Regex.IsMatch(value.Token, "^[a-f0-9]{32}$") ||
             now - value.Updated > 1500 || value.Updated - now > 100 || value.Players is not { Length: > 0 and <= 72 }) return false;
         var ids = new HashSet<string>();
@@ -218,9 +218,10 @@ internal sealed class NosHeroSpeech : IDisposable
             token.CancelAfter(TimeSpan.FromMilliseconds(Math.Max(1, Math.Min(18000, job.Expires - now))));
             pending[Key(job)] = token;
             byte[] pcm = capture.RecordedPcm.ToArray(); string session = descriptor.Token; var stopToken = token.Token;
+            var dictionary = VoiceStoneDictionaryStore.ForRoom(descriptor.StoneDictionary);
             _ = Task.Run(async () => {
                 string? word = null;
-                try { word = await LocalStoneSpeech.Transcribe(pcm, job.MaxCharacters, stopToken); }
+                try { word = await LocalStoneSpeech.Transcribe(pcm, job.MaxCharacters, stopToken, dictionary: dictionary); }
                 catch (OperationCanceledException) when (stopToken.IsCancellationRequested) { }
                 catch (Exception ex) when (ex is OperationCanceledException or JsonException or IOException) { Console.WriteLine("[VoiceStone] ローカル認識を完了できませんでした。"); }
                 if (!stopToken.IsCancellationRequested) results.Enqueue((session, job, word));
@@ -269,7 +270,8 @@ internal sealed class NosHeroSpeech : IDisposable
     }
     private void AcceptStone(PlayerRequest job, JsonElement? tokens, bool final)
     {
-        string? word = VoiceStoneSpeech.Extract(tokens, final, job.MaxCharacters);
+        var registered = final ? VoiceStoneDictionaryStore.SelectTokens(tokens, final, job.MaxCharacters, VoiceStoneDictionaryStore.ForRoom(descriptor?.StoneDictionary)) : (Matched: false, Word: (string?)null);
+        string? word = registered.Matched ? registered.Word : VoiceStoneSpeech.Extract(tokens, final, job.MaxCharacters);
         if (word == null) return;
         handled.Add(Key(job));
         SendWord(job, word);
@@ -341,9 +343,9 @@ internal sealed class NosHeroSpeech : IDisposable
     {
         var linked = NosAddonLink.Shared.Current(currentPid);
         if (linked != null) return new(2, currentPid, NosAddonLink.Shared.Port, linked.Session, linked.UnixMs,
-            linked.Read<PlayerRequest>("speech").Where(p => p.Request == 0 || p.Expires > now).ToArray(), true);
+            linked.Read<PlayerRequest>("speech").Where(p => p.Request == 0 || p.Expires > now).ToArray(), true, linked.StoneDictionary);
         var path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TanukiBCL", "NoS", $"hero-speech-{currentPid}.json");
-        return File.Exists(path) && new FileInfo(path).Length <= 32768 ? JsonSerializer.Deserialize<Descriptor>(File.ReadAllText(path), JsonOptions) : null;
+        return File.Exists(path) && new FileInfo(path).Length <= 65536 ? JsonSerializer.Deserialize<Descriptor>(File.ReadAllText(path), JsonOptions) : null;
     }
     private void SendReady(int player, bool neural = false)
     {

@@ -43,6 +43,7 @@ internal sealed class NosAddonLink : IDisposable
     internal NosAddonProfile? Current(int targetPid) { lock (gate) return CurrentCore(targetPid); }
     private NosAddonProfile? CurrentCore(int targetPid) => profile is { } p && targetPid == pid && Now - p.UnixMs <= 700 &&
         (phase == null || p.Phase == phase) && (!local.HasValue || p.LocalPlayer == local) ? p : null;
+    internal JsonElement? RoomDictionary { get { lock (gate) return CurrentCore(pid)?.StoneDictionary; } }
     internal int Port { get { lock (gate) return port; } }
     internal bool Send(int targetPid, string kind, Dictionary<string, object?> fields)
     {
