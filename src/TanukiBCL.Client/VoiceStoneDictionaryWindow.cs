@@ -24,17 +24,17 @@ public sealed class VoiceStoneDictionaryWindow : Window
     public VoiceStoneDictionaryWindow(Func<TanukiBCL.VoiceProbe.GameMemory.AmongUsState?> context)
     {
         this.context = context;
-        Title = "ボイスストーンの登録辞書"; Width = 640; Height = 720; MinWidth = 460; MinHeight = 520;
+        Title = "音声認識の登録辞書"; Width = 640; Height = 720; MinWidth = 460; MinHeight = 520;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         Background = new SolidColorBrush(Color.FromRgb(34, 30, 40)); Foreground = Brushes.White; FontSize = 14;
         foreach (var input in new[] { word, readings })
         { input.Background = new SolidColorBrush(Color.FromRgb(47, 41, 55)); input.Foreground = Brushes.White; input.BorderBrush = Brushes.Gray; input.Padding = new(8); }
         var panel = new StackPanel { Margin = new(20) };
         panel.Children.Add(new TextBlock { Text = Title, FontSize = 20, FontWeight = FontWeights.SemiBold, Margin = new(0, 0, 0, 12) });
-        panel.Children.Add(Description("認識した文章に登録語が含まれていると、一つの語として優先して石にします。例：もちの神。部屋の文字数上限を超えた語は採用しません。"));
-        panel.Children.Add(Description("石にする単語（1〜12文字、空白・記号は不可）")); panel.Children.Add(word);
-        panel.Children.Add(Description("別の表記・読み方（任意。改行で区切って3件まで）")); panel.Children.Add(readings);
-        AutomationProperties.SetName(word, "石にする単語"); AutomationProperties.SetName(readings, "別の表記・読み方");
+        panel.Children.Add(Description("登録した単語名と読み方を、変身・NGワード・音声認証・ボイスストーンの判定に共通で使用します。ボイスストーンは部屋の文字数上限を超える語を採用しません。"));
+        panel.Children.Add(Description("単語名（1〜12文字、空白・記号は不可）")); panel.Children.Add(word);
+        panel.Children.Add(Description("読み方（任意。改行で区切って3件まで）")); panel.Children.Add(readings);
+        AutomationProperties.SetName(word, "単語名"); AutomationProperties.SetName(readings, "読み方");
         var actions = new StackPanel { Orientation = Orientation.Horizontal };
         actions.Children.Add(register); actions.Children.Add(cancel);
         var reload = new Button { Content = "再読み込み", Padding = new(12, 6, 12, 6) }; reload.Click += (_, _) => Load(); actions.Children.Add(reload);

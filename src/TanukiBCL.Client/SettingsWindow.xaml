@@ -1357,7 +1357,7 @@
                                     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                                     <StackPanel Margin="0,0,16,0" VerticalAlignment="Center">
                                         <TextBlock Text="共有モデルで認識する" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap" />
-                                        <TextBlock Text="変身・NGワード・ボイスストーンに使用します。" FontSize="12" Foreground="#B7AABD" TextWrapping="Wrap" Margin="0,2,0,0" />
+                                        <TextBlock Text="変身・NGワード・音声認証・ボイスストーンに使用します。" FontSize="12" Foreground="#B7AABD" TextWrapping="Wrap" Margin="0,2,0,0" />
                                     </StackPanel>
                                     <CheckBox x:Name="LocalStoneNeuralCheck" Grid.Column="1" Width="36"
                                               Style="{StaticResource OverlaySwitchStyle}" VerticalAlignment="Center"
@@ -1376,7 +1376,7 @@
                                         <Button Content="再確認" Style="{StaticResource SpeechActionButtonStyle}" Foreground="#F5F1F7"
                                                 BorderBrush="#817A84" Click="RefreshSharedSpeech" Margin="0,0,0,8" />
                                     </WrapPanel>
-                                    <Button Content="ボイスストーンの登録辞書" Click="OpenVoiceStoneDictionary"
+                                    <Button Content="辞書登録" Click="OpenVoiceStoneDictionary"
                                             Style="{StaticResource SpeechActionButtonStyle}" HorizontalAlignment="Left" Margin="0,8,0,8" />
                                     <TextBlock x:Name="SharedSpeechSetupNote" Text="導入後はアプリを再起動してください。タヌキ丼未検出時はモデルを読み込みません。"
                                                TextWrapping="Wrap" FontSize="12" Foreground="#B7AABD" LineHeight="20" />

@@ -36,6 +36,16 @@ internal static class VoiceStoneDictionarySelfTest
         bool denied=false; try { VoiceStoneDictionaryAccess.Save(participant, data); } catch(InvalidOperationException) { denied=true; }
         Check(denied, "Participant save rejected before touching storage");
         participant.IsHost=true;Check(VoiceStoneDictionaryAccess.Editable(participant), "Host can edit");
+        var sharedWords = Parse("""{"schema":1,"entries":[{"word":"醤油","readings":["しょうゆ","しょーゆ"]},{"word":"変身","readings":["へんちん"]},{"word":"蒸着","readings":["ちゃくそう"]},{"word":"承認","readings":["しょうにんです"]}]}""");
+        Check(VoiceStoneDictionaryStore.Apply("ショーユとしょうゆ",sharedWords)=="醤油と醤油", "Multiple registered readings and katakana");
+        var katakana = Parse("""{"schema":1,"entries":[{"word":"醤油","readings":["ショーユ"]}]}""");
+        Check(VoiceStoneDictionaryStore.Select("しょーゆ", 4, katakana).Word == "醤油", "Stone also folds registered katakana readings");
+        Check(NosHeroSpeech.HeardForbiddenWord("しょーゆです", ["醤油"], true, sharedWords), "NG uses dictionary without relying on IME");
+        Check(!NosHeroSpeech.HeardForbiddenWord("しょーゆです", ["醤油"], false, sharedWords), "Dictionary cannot kill from partial result");
+        Check(NosHeroSpeech.HeardTransformation("へんちん", [], true, sharedWords), "Default hero trigger uses dictionary");
+        Check(NosHeroSpeech.HeardTransformation("ちゃくそう", ["蒸着"], true, sharedWords), "Custom hero trigger uses dictionary");
+        Check(NosHeroSpeech.HeardTransformation("ショウニンデス", ["承認"], true, sharedWords), "Authentication uses dictionary");
+        Check(!NosHeroSpeech.HeardTransformation("へんちん", ["蒸着"], true, sharedWords), "Unrelated role trigger cannot match");
         string directory = Path.Combine(Path.GetTempPath(), "tanuki-dictionary-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
         try

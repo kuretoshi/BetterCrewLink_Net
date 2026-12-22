@@ -125,7 +125,7 @@ internal sealed class NosHeroSpeech : IDisposable
                 !captures.TryGetValue(result.Jobs[0].PlayerId, out var capture) || capture.InputKey != result.InputKey || mutedPlayers.ContainsKey(result.Jobs[0].PlayerId)) continue;
             foreach (var job in result.Jobs)
                 if (!handled.Contains(Key(job)) && jobs.Any(p => SameLive(job, p, now)) &&
-                    (job.Kind == "ng" ? HeardForbiddenWord(result.Text, job.Words, true) : HeardTransformation(result.Text, job.Words, true)))
+                    (job.Kind == "ng" ? HeardForbiddenWord(result.Text, job.Words, true, VoiceStoneDictionaryStore.ForRoom(current.StoneDictionary)) : HeardTransformation(result.Text, job.Words, true, VoiceStoneDictionaryStore.ForRoom(current.StoneDictionary))))
                 { handled.Add(Key(job)); SendWord(job); }
         }
         if (model != null && !jobs.Any(p => !BufferedOrWarm(p))) { foreach (int id in captures.Keys.ToArray()) Stop(id); model.Dispose(); model = null; }
@@ -261,7 +261,7 @@ internal sealed class NosHeroSpeech : IDisposable
     {
         if (BufferedOrWarm(job) || job.Expires <= Now || handled.Contains(Key(job))) return;
         if (job.Kind == "stone") { AcceptStone(job, tokens, final); return; }
-        bool matched = job.Kind == "ng" ? HeardForbiddenWord(text, job.Words, final) : HeardTransformation(text, job.Words, final);
+        bool matched = job.Kind == "ng" ? HeardForbiddenWord(text, job.Words, final, VoiceStoneDictionaryStore.ForRoom(descriptor?.StoneDictionary)) : HeardTransformation(text, job.Words, final, VoiceStoneDictionaryStore.ForRoom(descriptor?.StoneDictionary));
         if (!matched) { if (job.Kind == "hero") capture.PartialAt = 0; return; }
         if (!final && capture.PartialAt == 0) { capture.PartialAt = Now; return; }
         if (!final && Now - capture.PartialAt < 180) return;
@@ -279,9 +279,11 @@ internal sealed class NosHeroSpeech : IDisposable
     internal static bool RecogniseHere(bool local, bool host, string? platform) => local || host && platform is "web" or "mobile";
     private static string Normalise(string text) => new(Regex.Replace(text.Normalize(NormalizationForm.FormKC).ToLowerInvariant(), @"[\s、。！!？?・]", "")
         .Select(c => c is >= 'ァ' and <= 'ヶ' ? (char)(c - 0x60) : c).ToArray());
-    internal static bool HeardForbiddenWord(string text, string[] words, bool final)
+    internal static bool HeardForbiddenWord(string text, string[] words, bool final, VoiceStoneDictionaryData? dictionary = null)
     {
         if (!final || text.Length > 4096) return false;
+        text = VoiceStoneDictionaryStore.Apply(text, dictionary ?? VoiceStoneDictionaryStore.Empty, true);
+        words = words.Select(word => VoiceStoneDictionaryStore.Apply(word, dictionary ?? VoiceStoneDictionaryStore.Empty, true)).ToArray();
         if (new[] { text }.Concat(words).Any(t => Regex.IsMatch(t, @"[\p{IsCJKUnifiedIdeographs}々〆]")))
         {
             if (!OperatingSystem.IsWindows()) return false;
@@ -315,8 +317,11 @@ internal sealed class NosHeroSpeech : IDisposable
         string normalized = Regex.Replace(text.Normalize(NormalizationForm.FormKC), @"[\s、。！!？?・]", "");
         return normalized.Contains("変身") || normalized.Contains("へんしん") || normalized.Contains("ヘンシン") || final && normalized is "返信" or "変信" or "返身";
     }
-    internal static bool HeardTransformation(string text, string[] words, bool final = true)
+    internal static bool HeardTransformation(string text, string[] words, bool final = true, VoiceStoneDictionaryData? dictionary = null)
     {
+        if (text.Length > 4096) return false;
+        text = VoiceStoneDictionaryStore.Apply(text, dictionary ?? VoiceStoneDictionaryStore.Empty);
+        words = words.Select(word => VoiceStoneDictionaryStore.Apply(word, dictionary ?? VoiceStoneDictionaryStore.Empty)).ToArray();
         if (words.Length == 0) return HeardHenshin(text, final);
         if (text.Length > 4096) return false;
         if (words[0] == "変身" && HeardHenshin(text, final)) return true;

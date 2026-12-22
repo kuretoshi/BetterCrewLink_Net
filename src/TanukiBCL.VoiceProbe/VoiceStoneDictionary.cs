@@ -57,6 +57,26 @@ public sealed class VoiceStoneDictionaryStore(string directory)
         return result;
     }
 
+    private static string SpeechKey(string text) => new(MatchText(text).Select(c => c is >= (char)0x30a1 and <= (char)0x30f6 ? (char)(c - 0x60) : c).ToArray());
+    public static string Apply(string text, VoiceStoneDictionaryData dictionary, bool reading = false)
+    {
+        if (text.Length > 4096) return "";
+        string input = SpeechKey(text);
+        var choices = dictionary.Entries.SelectMany(entry => new[] { entry.Word }.Concat(entry.Readings)
+            .Select(word => (From: SpeechKey(word), To: SpeechKey(reading ? entry.Readings.FirstOrDefault() ?? entry.Word : entry.Word))))
+            .Where(p => p.From.Length > 0).OrderByDescending(p => p.From.Length).GroupBy(p => p.From[0]).ToDictionary(g => g.Key, g => g.ToArray());
+        var result = new StringBuilder();
+        for (int offset = 0; offset < input.Length;)
+        {
+            var match = choices.TryGetValue(input[offset], out var options)
+                ? options.FirstOrDefault(p => input.AsSpan(offset).StartsWith(p.From, StringComparison.Ordinal)) : default;
+            if (match.From != null) { result.Append(match.To); offset += match.From.Length; }
+            else result.Append(input[offset++]);
+            if (result.Length > 4096) return "";
+        }
+        return result.ToString();
+    }
+
     public static bool ValidRoom(JsonElement? value)
     {
         if (value is not { ValueKind: JsonValueKind.Object } v) return false;
@@ -111,12 +131,12 @@ public sealed class VoiceStoneDictionaryStore(string directory)
     public static (bool Matched, string? Word) Select(string text, int maximum, VoiceStoneDictionaryData dictionary)
     {
         if (text.Length > 4096) return (false, null);
-        string transcript = MatchText(text);
+        string transcript = SpeechKey(text);
         (int Position, int Length, string Word)? best = null;
         foreach (var entry in dictionary.Entries)
             foreach (string alias in new[] { entry.Word }.Concat(entry.Readings))
             {
-                string needle = MatchText(alias);
+                string needle = SpeechKey(alias);
                 int position = transcript.IndexOf(needle, StringComparison.Ordinal), length = needle.EnumerateRunes().Count();
                 if (position >= 0 && (best is not { } old || position < old.Position || position == old.Position && length > old.Length))
                     best = (position, length, entry.Word);
