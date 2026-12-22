@@ -79,6 +79,39 @@ internal static class CloneSelfTest
         row.SourceId = 1; row.Clips = [1, 2]; Check(!row.IsValid(row.PlayStarted), "clone has only one clip");
         audio.Clear();
         Console.WriteLine("PASS NET clone: 10s PCM, loop, moving origin, volume, deafen resume, meeting, overwrite, Web/mobile and cleanup");
+        VerifyFidelity();
         return 0;
     }
+    private static void VerifyFidelity()
+    {
+        long clock = 100000;
+        var audio = new NosParrotRecording(() => clock);
+        var me = new Player { Id = 1, ClientId = 10, IsLocal = true, X = 12, Y = -15 };
+        var row = new NosParrotState { Mode = "clone", OwnerId = 1, SourceId = 1, BirdId = 1000001,
+            X = 12, Y = -15, Range = 4, Seconds = 10, RecordId = 1, Started = clock, Clips = [] };
+        var state = new AmongUsState { Mod = AmongUsModType.NebulaOnTheShip, IsHost = true,
+            GameState = GameState.Tasks, Map = MapType.Fungle, Players = [me], NosParrots = [row] };
+        audio.SetSource(1, true, 1); audio.Update(state, true, clock);
+        int[] jitter = [0, 18, 4, 27, 1];
+        var samples = new short[960];
+        for (int block = 0; block < 500; block++)
+        {
+            for (int i = 0; i < samples.Length; i++) samples[i] = (short)(16000 * Math.Sin(2 * Math.PI * 5300 * (block * 960 + i) / 48000));
+            clock = 100000 + (block + 1) * 20 + jitter[block % jitter.Length];
+            audio.Record(1, samples, 1);
+        }
+        row.Clips = [1]; row.PlayId = row.PlayClip = 1; row.PlayStarted = 110000;
+        audio.Update(state, true, 110000);
+        var output = new float[480000 * 2]; audio.Read(output, 0, output.Length);
+        double error = 0;
+        for (int i = 0; i < 480000; i++)
+        {
+            float expected = (short)(16000 * Math.Sin(2 * Math.PI * 5300 * i / 48000)) / 32768f;
+            error += Math.Pow(output[2 * i] - expected, 2);
+        }
+        if (error / 480000 > 1e-9) throw new InvalidOperationException("Clone PCM changed under callback jitter: MSE=" + error / 480000);
+        audio.Clear();
+        Console.WriteLine("PASS NET clone full-rate waveform and jitter continuity: MSE=" + error / 480000);
+    }
+
 }

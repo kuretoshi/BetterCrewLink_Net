@@ -6,7 +6,8 @@ namespace TanukiBCL.VoiceProbe;
 // All captures come from decoded input streams, never the output mixer.
 internal sealed class NosParrotRecording(Func<long>? monotonicClock = null) : ISampleProvider
 {
-    private const int Rate = 16000, HistoryLength = 4800;
+    // Preserve 48 kHz PCM instead of unfiltered decimation and sample holding.
+    private const int Rate = 48000, HistoryLength = 14400;
     private readonly Func<long> clock = monotonicClock ?? (() => Environment.TickCount64);
     private readonly object gate = new();
     private readonly Dictionary<(int, int), Slot> slots = [];
@@ -38,6 +39,7 @@ internal sealed class NosParrotRecording(Func<long>? monotonicClock = null) : IS
         public float Volume;
         public readonly float[] History = new float[HistoryLength];
         public long End;
+        public bool HasTimeline;
     }
     public void SetSource(int id, bool allowed, double volume)
     {
@@ -47,7 +49,7 @@ internal sealed class NosParrotRecording(Func<long>? monotonicClock = null) : IS
             if (!inputs.TryGetValue(id, out var input)) inputs[id] = input = new();
             input.Allowed = allowed;
             input.Volume = double.IsFinite(volume) ? (float)Math.Clamp(volume, 0, 2) : 0;
-            if (!allowed) Array.Clear(input.History);
+            if (!allowed) { Array.Clear(input.History); input.HasTimeline = false; }
             foreach (var slot in slots.Values) Gains(slot);
         }
     }
@@ -62,7 +64,7 @@ internal sealed class NosParrotRecording(Func<long>? monotonicClock = null) : IS
             var retained = valid.Select(p => (p.OwnerId, p.BirdId)).ToHashSet();
             foreach (var key in slots.Keys.Where(k => !retained.Contains(k)).ToArray()) slots.Remove(key);
             foreach (var entry in valid) UpdateSlot(entry, now);
-            if (!tasks) { requests.Clear(); foreach (var input in inputs.Values) Array.Clear(input.History); }
+            if (!tasks || !audible) { requests.Clear(); foreach (var input in inputs.Values) { Array.Clear(input.History); input.HasTimeline = false; } }
             if (!active) inputs.Clear();
         }
     }
@@ -84,7 +86,7 @@ internal sealed class NosParrotRecording(Func<long>? monotonicClock = null) : IS
             slot.Handled = entry.PlayId; slot.Playing = null; slot.LastMix = long.MinValue; slot.PlayedFrames = 0;
             double elapsed = Math.Max(0, now - entry.PlayStarted);
             slot.Position = (int)(entry.Mode == "clone" ? elapsed % (entry.Seconds * 1000) : Math.Min(elapsed, entry.Seconds * 1000)) * 48;
-            if (tasks && audible && entry.PlayId > 0 && slot.Clips.TryGetValue(entry.PlayClip, out var clip) && slot.Position < clip.Data.Length * 3) slot.Playing = clip;
+            if (tasks && audible && entry.PlayId > 0 && slot.Clips.TryGetValue(entry.PlayClip, out var clip) && slot.Position < clip.Data.Length) slot.Playing = clip;
         }
         Gains(slot);
     }
@@ -94,7 +96,7 @@ internal sealed class NosParrotRecording(Func<long>? monotonicClock = null) : IS
         long first = input.End - HistoryLength;
         for (int i = 0; i < HistoryLength; i++)
         {
-            long index = first + i, offset = index - clip.Start * 16;
+            long index = first + i, offset = index - clip.Start * 48;
             if (index >= 0 && offset >= 0 && offset < clip.Data.Length) clip.Data[offset] = input.History[index % HistoryLength];
         }
     }
@@ -115,16 +117,21 @@ internal sealed class NosParrotRecording(Func<long>? monotonicClock = null) : IS
         {
             if (!tasks || !audible || slots.Count == 0 || !allowed || !inputs.TryGetValue(id, out var input) || !input.Allowed) return;
             int frames = pcm.Length / channels;
-            long end = clock() * 16, begin = end - frames / 3;
+            // Callback arrival time is not a sample clock. Join consecutive PCM
+            // blocks by frame count, resynchronizing only after a real interruption.
+            long clockBegin = clock() * 48 - frames;
+            long begin = input.HasTimeline && Math.Abs(clockBegin - input.End) < 12000 ? input.End : clockBegin;
+            long end = begin + frames;
+            input.HasTimeline = true;
             double energy = 0;
-            for (int i = 0; i < frames / 3; i++) energy += StoreSample(input, pcm, channels, i, begin);
+            for (int i = 0; i < frames; i++) energy += StoreSample(input, pcm, channels, i, begin);
             input.End = end;
-            foreach (var slot in slots.Values) RecordSlot(slot, id, input, begin, end, Math.Sqrt(energy / Math.Max(1, frames / 3)));
+            foreach (var slot in slots.Values) RecordSlot(slot, id, input, begin, end, Math.Sqrt(energy / Math.Max(1, frames)));
         }
     }
     private static double StoreSample(Input input, ReadOnlySpan<short> pcm, int channels, int i, long begin)
     {
-        int at = i * 3 * channels;
+        int at = i * channels;
         float sample = channels == 1 ? pcm[at] / 32768f : (pcm[at] + pcm[at + 1]) / 65536f;
         long index = begin + i;
         if (index >= 0) input.History[index % HistoryLength] = sample;
@@ -136,14 +143,14 @@ internal sealed class NosParrotRecording(Func<long>? monotonicClock = null) : IS
         if (state == null || player == null || player.IsDead || slot.Entry.Mode != "clone" && !slot.Entry.Near(player, state)) return;
         Detect(slot, id, rms);
         if (!slot.Clips.TryGetValue(slot.Entry.RecordId, out var clip) || clip.Source != id) return;
-        long first = Math.Max(begin, clip.Start * 16), last = Math.Min(end, clip.Start * 16 + clip.Data.Length);
-        for (long i = Math.Max(0, first); i < last; i++) clip.Data[i - clip.Start * 16] = input.History[i % HistoryLength];
+        long first = Math.Max(begin, clip.Start * 48), last = Math.Min(end, clip.Start * 48 + clip.Data.Length);
+        for (long i = Math.Max(0, first); i < last; i++) clip.Data[i - clip.Start * 48] = input.History[i % HistoryLength];
     }
     private void Detect(Slot slot, int source, double rms)
     {
         if (slot.Entry.Mode == "clone") return;
         if (state?.IsHost != true || rms < .008 || clock() < slot.Requested) return;
-        if (slot.Clips.TryGetValue(slot.Entry.RecordId, out var clip) && clock() < clip.Start + clip.Data.Length / 16 + 150) return;
+        if (slot.Clips.TryGetValue(slot.Entry.RecordId, out var clip) && clock() < clip.Start + clip.Data.Length / 48 + 150) return;
         slot.Requested = clock() + (long)(slot.Entry.Seconds * 1000) + 200;
         if (requests.Count < 120) requests.Enqueue((slot.Entry.OwnerId, slot.Entry.BirdId, source));
     }
@@ -162,16 +169,16 @@ internal sealed class NosParrotRecording(Func<long>? monotonicClock = null) : IS
         if (!tasks || !audible || slot.Playing == null) return;
         for (int i = 0; i + 1 < count; i += 2)
         {
-            if (slot.Position >= slot.Playing.Data.Length * 3)
+            if (slot.Position >= slot.Playing.Data.Length)
             {
                 if (slot.Entry.Mode != "clone") break;
                 slot.Position = 0;
             }
-            float sample = slot.Playing.Data[slot.Position++ / 3];
+            float sample = slot.Playing.Data[slot.Position++];
             buffer[offset + i] += sample * slot.Left; buffer[offset + i + 1] += sample * slot.Right;
         }
         slot.LastMix = clock(); slot.PlayedFrames = Math.Min(5760, slot.PlayedFrames + count / 2);
-        if (slot.Entry.Mode != "clone" && slot.Position >= slot.Playing.Data.Length * 3) slot.Playing = null;
+        if (slot.Entry.Mode != "clone" && slot.Position >= slot.Playing.Data.Length) slot.Playing = null;
     }
     // Display-only VAD from the samples actually mixed, never the owner's live microphone.
     public bool IsCloneTalking(int owner)
@@ -184,8 +191,8 @@ internal sealed class NosParrotRecording(Func<long>? monotonicClock = null) : IS
             slot.Playing == null || Math.Max(slot.Left, slot.Right) <= 0 ||
             slot.LastMix == long.MinValue || clock() - slot.LastMix > 250) return false;
         var data = slot.Playing.Data;
-        int count = Math.Min(1920, Math.Min(slot.PlayedFrames / 3, data.Length));
-        int end = slot.Position / 3;
+        int count = Math.Min(5760, Math.Min(slot.PlayedFrames, data.Length));
+        int end = slot.Position;
         double energy = 0;
         for (int i = 0; i < count; i++)
         {
