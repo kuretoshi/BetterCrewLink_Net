@@ -206,6 +206,10 @@ internal static class ObsOverlayWire
         return payload;
     }
 
+    internal static string? CaptionColor(AmongUsState state, int id) =>
+        id >= 0 && id < state.PlayerColors.Count ? ColorHex(state.PlayerColors[id].Main) :
+        id >= 0 && id < DefaultPlayerColors.Length ? DefaultPlayerColors[id][0] : null;
+
     private static string[] FallbackPlayerColors(int colorId) =>
         DefaultPlayerColors[colorId >= 0 && colorId < DefaultPlayerColors.Length ? colorId : 0];
 

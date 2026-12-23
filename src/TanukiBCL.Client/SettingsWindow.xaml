@@ -1480,6 +1480,7 @@
                                               Style="{StaticResource OverlaySwitchStyle}" FontSize="14" FontWeight="SemiBold"
                                               Checked="ObsOverlayCheck_Changed" Unchecked="ObsOverlayCheck_Changed" />
                                 </Border>
+                                <ContentControl x:Name="ObsCaptionPanel" />
                                 <StackPanel x:Name="ObsUrlPanel" Visibility="Collapsed" Margin="16,10,16,10">
                                     <TextBlock Text="OBSブラウザソースURL" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,8" />
                                     <Grid>

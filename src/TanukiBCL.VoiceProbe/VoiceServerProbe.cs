@@ -109,6 +109,7 @@ internal sealed class VoiceServerProbe : IAsyncDisposable
     private readonly Dictionary<int, string> tohLobbyNames = [];
     private readonly ConcurrentDictionary<string, (string Signature, DateTimeOffset SentAt)> tohRoleSent = new();
     private readonly ObsOverlayPayloadCache obsPayloadCache = new();
+    internal ObsCaptions? Captions { get; init; }
     private string obsSecret = string.Empty;
 
     public VoiceServerProbe(ProbeOptions options, string label = "probe", bool receiveOnly = false,
@@ -156,6 +157,8 @@ internal sealed class VoiceServerProbe : IAsyncDisposable
         };
         peerManager.PcmReceived += (socketId, pcm) =>
         {
+            if (Captions is { Enabled: true } && peerClientIds.TryGetValue(socketId, out var captionId))
+                CaptureCaption(captionId, pcm, 2, audioSession?.PeerAudible(socketId) == true);
             audioSession?.SubmitPlayback(socketId, pcm);
             if (peerClientIds.TryGetValue(socketId, out var clientId))
             {
@@ -321,6 +324,19 @@ internal sealed class VoiceServerProbe : IAsyncDisposable
         state.ClientId == peerClientId;
 
     internal bool IsPeerSocketPresent(string socketId) => peerClientIds.ContainsKey(socketId);
+
+    private void CaptureCaption(int? clientId, ReadOnlySpan<short> pcm, int channels, bool audible)
+    {
+        var state = currentGameState;
+        if (state is null || currentJoinedLobby == "MENU" || !socket.Connected ||
+            state.GameState is GameState.Menu or GameState.Unknown) return;
+        var player = state.Players.FirstOrDefault(player => !player.Disconnected &&
+            (clientId is null ? player.IsLocal : player.ClientId == clientId && !player.IsLocal));
+        if (player is null) return;
+        if (!audible) { Captions?.Reset(player.Id, player.ClientId); return; }
+        Captions?.Push(player.Id, player.ClientId, player.Name,
+            ObsOverlayWire.CaptionColor(state, player.ColorId), pcm, channels);
+    }
 
     public void PublishObsOverlay(string? secret, AmongUsState state,
         IReadOnlyDictionary<int, ObsPeerState> peers, bool localTalking, bool localUsingRadio,
@@ -906,6 +922,8 @@ internal sealed class VoiceServerProbe : IAsyncDisposable
                 options.OutputDevice,
                 pcm =>
                 {
+                    if (Captions is { Enabled: true })
+                        CaptureCaption(null, System.Runtime.InteropServices.MemoryMarshal.Cast<byte, short>(pcm.Span), 1, true);
                     var peerCount = peerManager.BroadcastMonoPcm48k(
                         pcm.Span,
                         impostorRadioTransmitting ? CanReceiveRadioAudio : null);

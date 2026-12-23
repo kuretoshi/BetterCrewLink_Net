@@ -32,6 +32,7 @@ internal sealed class ClientSettings
     public string OverlayPosition { get; set; } = "right";
     public bool HideCode { get; set; }
     public bool ObsOverlay { get; set; }
+    public CaptionOptions ObsCaption { get; set; } = new();
     public string? ObsSecret { get; set; }
     public bool NatFix { get; set; }
     public bool MobileHost { get; set; } = true;
@@ -116,6 +117,7 @@ internal sealed class ClientSettings
     {
         ServerUrl = string.IsNullOrWhiteSpace(ServerUrl) ? "https://bettercrewl.ink" : ServerUrl.Trim();
         Language = UiLocalization.Normalize(Language);
+        ObsCaption = (ObsCaption ?? new()).Normalize();
         if (AppPlayerLayout != "aliveAboveGhosts") AppPlayerLayout = "standard";
         if (!Uri.TryCreate(ServerUrl, UriKind.Absolute, out var parsed) ||
             parsed.Scheme is not ("http" or "https"))

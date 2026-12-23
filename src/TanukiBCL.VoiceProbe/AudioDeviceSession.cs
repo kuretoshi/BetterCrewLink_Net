@@ -230,6 +230,12 @@ internal sealed class AudioDeviceSession : IDisposable
         pushToTalkPressed = pressed;
     }
 
+    public bool PeerAudible(string peerId)
+    {
+        if (disposed || deafened || masterVolume <= 0) return false;
+        lock (playbackGate) return peerPlayback.TryGetValue(peerId, out var peer) && peer.Volume.Volume > 0;
+    }
+
     public void SubmitPlayback(string peerId, ReadOnlySpan<short> stereoPcm)
     {
         if (disposed || stereoPcm.IsEmpty)

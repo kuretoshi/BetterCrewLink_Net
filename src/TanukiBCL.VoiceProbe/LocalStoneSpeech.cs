@@ -37,13 +37,14 @@ public static class LocalStoneSpeech
     private static Process? process;
     private static long lastUsed;
     internal static Task<string?> TranscribeText(byte[] pcm, CancellationToken token) => Transcribe(pcm, 12, token, true);
-    internal static async Task<string?> Transcribe(byte[] pcm, int maximum, CancellationToken token, bool text = false, VoiceStoneDictionaryData? dictionary = null)
+    internal static Task<string?> TranscribeCaption(byte[] pcm, CancellationToken token) => Transcribe(pcm, 12, token, text: true, captions: true);
+    internal static async Task<string?> Transcribe(byte[] pcm, int maximum, CancellationToken token, bool text = false, VoiceStoneDictionaryData? dictionary = null, bool captions = false)
     {
-        if (!Enabled || pcm.Length is < 3200 or > 320000) return null;
+        if (!(captions ? Available : Enabled) || pcm.Length is < 3200 or > 320000) return null;
         await Gate.WaitAsync(token);
         try
         {
-            if (!Enabled || token.IsCancellationRequested) return null;
+            if (!(captions ? Available : Enabled) || token.IsCancellationRequested) return null;
             lastUsed = Environment.TickCount64;
             if (process is null || process.HasExited)
             {

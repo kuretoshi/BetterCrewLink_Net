@@ -98,7 +98,7 @@ public partial class SettingsWindow : Window
 
     internal SettingsWindow(ClientSettings settings, bool lobbySettingsEditable,
         LobbySettings? currentLobbySettings, bool preferCurrentLobby, AmongUsState? gameState,
-        Action<int, PlayerAudioConfig, bool> onPlayerConfigChanged, Action<ClientSettings>? persistSettings = null)
+        Action<int, PlayerAudioConfig, bool> onPlayerConfigChanged, Action<ClientSettings>? persistSettings = null, ObsCaptions? captions = null)
     {
         InitializeComponent();
         RefreshSharedSpeech();
@@ -178,6 +178,7 @@ public partial class SettingsWindow : Window
         obsSecretDraft = settings.ObsSecret;
         ObsOverlayCheck.IsChecked = settings.ObsOverlay;
         UpdateObsUrl();
+        InitializeCaptions(captions);
         LoadLobbyControls(lobbyDraft);
         if (currentLobbySettings is not null && preferCurrentLobby)
         {
@@ -1204,6 +1205,7 @@ public partial class SettingsWindow : Window
             HideCode = ShowLobbyCodeCheck.IsChecked != true,
             ObsOverlay = ObsOverlayCheck.IsChecked == true,
             ObsSecret = obsSecretDraft,
+            ObsCaption = captionDraft,
             MasterVolume = (int)MasterVolumeSlider.Value,
             VoiceEffectStrength = (int)VoiceEffectStrengthSlider.Value,
             SnrJumboVoiceEffectStrength = (int)SnrJumboVoiceEffectStrengthSlider.Value,

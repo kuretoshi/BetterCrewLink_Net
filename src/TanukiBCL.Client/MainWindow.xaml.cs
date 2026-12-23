@@ -34,6 +34,7 @@ public partial class MainWindow : Window
     private long playerBanGeneration;
     private AudioUiFrameBatch? audioUiFrames;
     private VoiceServerProbe? probe;
+    private readonly ObsCaptions obsCaptions = new();
     private SettingsWindow? settingsWindow;
     private PublicLobbyBrowserWindow? publicLobbyBrowserWindow;
     private OverlayWindow? overlayWindow;
@@ -66,6 +67,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         settings = ClientSettingsStore.Load();
+        obsCaptions.Configure(settings.ObsCaption);
         InitializeComponent();
         SourceInitialized += (_, _) =>
         {
@@ -200,7 +202,7 @@ public partial class MainWindow : Window
         var hostInGame = currentState is { IsHost: true, GameState: GameState.Tasks or GameState.Discussion };
         var window = new SettingsWindow(settings, !hostInGame,
             probe?.CurrentLobbySettings, currentState?.IsHost != true, currentState,
-            ApplyPlayerConfig) { Owner = this };
+            ApplyPlayerConfig, captions: obsCaptions) { Owner = this };
         settingsWindow = window;
         hotkeysSuspended = true;
         window.SettingsApplied += SettingsWindow_SettingsApplied;
@@ -313,6 +315,7 @@ public partial class MainWindow : Window
         {
             var previous = change.Previous;
             var current = change.Current;
+            if (current.ObsCaption != previous.ObsCaption) obsCaptions.Configure(current.ObsCaption);
             if (previous.HardwareAcceleration != current.HardwareAcceleration)
                 QueueApplicationRelaunch();
             Topmost = current.AlwaysOnTop;
@@ -620,10 +623,12 @@ public partial class MainWindow : Window
         var activeProbe = new VoiceServerProbe(options, "client")
         {
             AppVersion = AppVersionPolicy.WireVersion(UpdateCatalog.CurrentVersion),
+            Captions = obsCaptions,
             MobileFrameProvider = mobileCosmetics.Frame,
             MobileCosmeticsRequested = mobileCosmetics.Resend
         };
         probe = activeProbe;
+        session.AddCleanup(() => { obsCaptions.Clear(); return ValueTask.CompletedTask; });
         var audioFrames = new AudioUiFrameBatch();
         Volatile.Write(ref audioUiFrames, audioFrames);
         session.AddCleanup(() =>
@@ -1295,6 +1300,7 @@ public partial class MainWindow : Window
 
     protected override void OnClosed(EventArgs e)
     {
+        obsCaptions.Dispose();
         isClosing = true;
         sessions.Current?.RequestStop();
         overlayWindow?.Close();
