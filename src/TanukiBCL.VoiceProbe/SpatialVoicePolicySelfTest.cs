@@ -744,6 +744,20 @@ internal static class SpatialVoicePolicySelfTest
             NosRadioRules.ResolveKind([new NosRadioData(1, 0, "jackal")], null) == 1);
         Check("NoS radio: radio-only mode disables jackal", false,
             NosRadioRules.IsEnabled(1, bothNosSettings with { ImpostorRadioOnlyMode = true }));
+        var radioOnlySettings = new LobbySettings { ImpostorRadioOnlyMode = true };
+        var radioSender = new Player { Id = 0, IsImpostor = true };
+        var radioListener = new Player { Id = 1, IsDead = true };
+        Check("NoS radio-only audio reaches a ghost outside the channel mask", true,
+            NosRadioRules.CanHearAudio(bothNosChannels, radioSender, radioListener, 0, radioOnlySettings));
+        Check("NoS radio-only mode preserves the original indicator mask", false,
+            NosRadioRules.CanHearChannel(bothNosChannels, radioListener.Id, 0));
+        Check("NoS ghosts need an actual published impostor channel", false,
+            NosRadioRules.CanHearAudio([], radioSender, radioListener, 0, radioOnlySettings));
+        Check("NoS proximity-mode radio preserves its channel mask", false,
+            NosRadioRules.CanHearAudio(bothNosChannels, radioSender, radioListener, 0, bothNosSettings));
+        radioListener.IsDead = false;
+        Check("NoS radio-only audio mutes the same listener while alive", false,
+            NosRadioRules.CanHearAudio(bothNosChannels, radioSender, radioListener, 0, radioOnlySettings));
         for (var id = 0; id < 32; id++)
         {
             var singleBit = new List<NosRadioData> { new(0, unchecked((int)(1u << id)), "impostor") };

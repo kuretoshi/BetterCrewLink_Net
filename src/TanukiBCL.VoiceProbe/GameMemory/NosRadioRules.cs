@@ -31,6 +31,12 @@ internal static class NosRadioRules
         radios?.Any(radio => radio.Kind == kind &&
             ((uint)radio.HearableMask & (1u << listenerId)) != 0) == true;
 
+    public static bool CanHearAudio(IReadOnlyList<NosRadioData>? radios, Player sender, Player listener,
+        int kind, LobbySettings settings) =>
+        IsEnabled(kind, settings) && !sender.IsDead && !sender.Disconnected && !listener.Disconnected &&
+        (CanHearChannel(radios, listener.Id, kind) ||
+            (kind == ImpostorKind && settings.ImpostorRadioOnlyMode && listener.IsDead && HasChannel(radios, kind)));
+
     public static bool HasJackalChannel(IReadOnlyList<NosRadioData>? radios) =>
         radios?.Any(radio => radio.Kind == JackalKind) == true;
 

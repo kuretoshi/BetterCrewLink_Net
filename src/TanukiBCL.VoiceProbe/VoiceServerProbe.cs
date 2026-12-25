@@ -926,7 +926,7 @@ internal sealed class VoiceServerProbe : IAsyncDisposable
                         CaptureCaption(null, System.Runtime.InteropServices.MemoryMarshal.Cast<byte, short>(pcm.Span), 1, true);
                     var peerCount = peerManager.BroadcastMonoPcm48k(
                         pcm.Span,
-                        impostorRadioTransmitting ? CanReceiveRadioAudio : null);
+                        socketId => !impostorRadioTransmitting || CanReceiveRadioAudio(socketId));
                     if (peerCount > 0)
                     {
                         LocalAudioFrameSent?.Invoke(peerCount);
@@ -1892,6 +1892,13 @@ internal sealed class VoiceServerProbe : IAsyncDisposable
             NosRadioRules.CanHearChannel(GetNosRadios(state, sender), listener.Id, kind.Value);
     }
 
+    private bool CanHearNosRadioAudio(AmongUsState state, Player sender, Player listener)
+    {
+        var kind = SenderNosRadioKind(state, sender);
+        return kind.HasValue && NosRadioRules.CanHearAudio(GetNosRadios(state, sender), sender, listener,
+            kind.Value, activeLobbySettings);
+    }
+
     private bool CanUseLocalRadioKind(AmongUsState? state, int kind)
     {
         if (state is null || kind is not (NosRadioRules.ImpostorKind or NosRadioRules.JackalKind)) return false;
@@ -2037,10 +2044,10 @@ internal sealed class VoiceServerProbe : IAsyncDisposable
         var state = currentGameState;
         var sender = state?.Players.FirstOrDefault(candidate => candidate.IsLocal);
         var listener = state?.Players.FirstOrDefault(candidate => candidate.ClientId == clientId);
-        if (state is null || sender is null || listener is null) return false;
+        if (state is null || sender is null || listener is null || listener.Disconnected || listener.Bugged) return false;
         if (IsOwnClientPeer(state, clientId)) return false;
         if (state.Mod == AmongUsModType.NebulaOnTheShip)
-            return CanHearNosRadio(state, sender, listener);
+            return CanHearNosRadioAudio(state, sender, listener);
         // 3.2.12: SNR jackal radio also reaches ghosts.
         var jackalGhost = SpatialVoicePolicy.CanHearJackalRadioAsGhost(listener, sender, spatialVoiceSettings);
         if (state.Mod == AmongUsModType.SuperNewRoles && sender.SnrRole?.IsJackalTeam == true)
@@ -2178,7 +2185,7 @@ internal sealed class VoiceServerProbe : IAsyncDisposable
         }
 
         var mix = SpatialVoicePolicy.Calculate(currentGameState, me, other, spatialVoiceSettings,
-            IsImpostorRadioActive(clientId), CanHearNosRadio(currentGameState, other, me),
+            IsImpostorRadioActive(clientId), CanHearNosRadioAudio(currentGameState, other, me),
             airshipSpawnFallback.IsActive(currentGameState, DateTimeOffset.UtcNow));
         var playerConfig = PlayerAudioConfig.For(other, Volatile.Read(ref playerConfigs));
         mix = RokuroVoicePolicy.Apply(currentGameState, me, other, spatialVoiceSettings, mix,
@@ -2393,7 +2400,7 @@ internal sealed class VoiceServerProbe : IAsyncDisposable
                 var mix = player is null
                     ? new PeerVoiceMix(0d, 0d, 0d, "unmapped-player")
                     : SpatialVoicePolicy.Calculate(currentGameState, me, player, spatialVoiceSettings,
-                        IsImpostorRadioActive(pair.Value), CanHearNosRadio(currentGameState, player, me),
+                        IsImpostorRadioActive(pair.Value), CanHearNosRadioAudio(currentGameState, player, me),
                         airshipSpawnFallback.IsActive(currentGameState, DateTimeOffset.UtcNow));
                 return $"{pair.Value}:{mix.Gain:0.000}:{mix.Pan:0.00}:{mix.Reason}";
             })
