@@ -59,6 +59,7 @@ internal sealed class TunedVoiceSampleProvider(ISampleProvider source) : ISample
     private sealed record Parameters(VoiceEffectTuning Tuning, double Grit);
     private Parameters requested = new(new VoiceEffectTuning(), 0);
     private SourceFilterDsp[]? pitch;
+    private AutomaticVoice[]? automatic;
     private BerserkerDsp[]? grit;
     private const int WarmupFrames = 2048;
     private readonly int transitionFrames = Math.Max(1, source.WaveFormat.SampleRate / 100);
@@ -78,6 +79,12 @@ internal sealed class TunedVoiceSampleProvider(ISampleProvider source) : ISample
     public void SetTuning(VoiceEffectTuning tuning, double gritAmount = 0) =>
         Volatile.Write(ref requested, new Parameters(tuning, Math.Clamp(gritAmount, 0, 1)));
 
+    private void ApplyManualPitch(SourceFilterDsp processor, int frames)
+    {
+        processor.SetParameters(lastPitch, 1, 0);
+        processor.Process(channel, 0, frames);
+    }
+
     public int Read(float[] buffer, int offset, int count)
     {
         var read = source.Read(buffer, offset, count);
@@ -87,11 +94,15 @@ internal sealed class TunedVoiceSampleProvider(ISampleProvider source) : ISample
         if (Interlocked.Exchange(ref resetRequested, 0) != 0)
         {
             pitch = null;
+            automatic = null;
             grit = null;
             pitchMix = 0;
             warmup = 0;
         }
-        var wantsPitch = settings.Tuning.Pitch != 0;
+        if (settings.Tuning.AutoPitch)
+            automatic ??= Enumerable.Range(0, channels).Select(_ => new AutomaticVoice(WaveFormat.SampleRate)).ToArray();
+        else automatic = null;
+        var wantsPitch = settings.Tuning.AutoPitch || settings.Tuning.Pitch != 0;
         if (wantsPitch)
         {
             lastPitch = settings.Tuning.PitchRatio;
@@ -120,8 +131,9 @@ internal sealed class TunedVoiceSampleProvider(ISampleProvider source) : ISample
             for (var frame = 0; frame < frames; frame++) channel[frame] = buffer[offset + frame * channels + index];
             if (pitch is not null)
             {
-                pitch[index].SetParameters(lastPitch, 1, 0);
-                pitch[index].Process(channel, 0, frames);
+                if (automatic is not null)
+                    automatic[index].Process(pitch[index], channel, frames, settings.Tuning.Timbre);
+                else ApplyManualPitch(pitch[index], frames);
                 for (var frame = 0; frame < frames; frame++)
                 {
                     var dry = buffer[offset + frame * channels + index];

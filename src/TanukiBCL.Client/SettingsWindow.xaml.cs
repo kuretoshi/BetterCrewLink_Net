@@ -622,6 +622,8 @@ public partial class SettingsWindow : Window
         loadingVoiceTuning = true;
         var tuning = SelectedTuning;
         TuningPitchSlider.Value = tuning.Pitch;
+        AutoPitchCheck.IsChecked = tuning.AutoPitch;
+        TuningTimbreSlider.Value = tuning.Timbre;
         TuningReverbSlider.Value = tuning.Reverb;
         TuningEchoSlider.Value = tuning.Echo;
         RokuroVoicePanel.Visibility = SelectedTuningId == "nosRokurokubi" ? Visibility.Visible : Visibility.Collapsed;
@@ -629,17 +631,23 @@ public partial class SettingsWindow : Window
         UpdateTuningLabels();
     }
 
-    private void TuningSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    private void TuningSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e) => UpdateVoiceTuning();
+    private void AutoPitchChanged(object sender, RoutedEventArgs e) => UpdateVoiceTuning();
+
+    private void UpdateVoiceTuning()
     {
         if (!settingsReady || loadingVoiceTuning) return;
         voiceTuningDraft[SelectedTuningId] = new VoiceEffectTuningOverride
-            { Pitch = TuningPitchSlider.Value, Reverb = TuningReverbSlider.Value, Echo = TuningEchoSlider.Value };
+            { AutoPitch = AutoPitchCheck.IsChecked == true, Timbre = TuningTimbreSlider.Value, Pitch = TuningPitchSlider.Value, Reverb = TuningReverbSlider.Value, Echo = TuningEchoSlider.Value };
         UpdateTuningLabels();
         voiceEffectPreview?.SetTuning(SelectedTuning);
     }
 
     private void UpdateTuningLabels()
     {
+        TuningPitchSlider.IsEnabled = AutoPitchCheck.IsChecked != true;
+        TuningTimbreSlider.IsEnabled = AutoPitchCheck.IsChecked == true;
+        TuningTimbreValue.Text = $"{TuningTimbreSlider.Value:0}%";
         TuningPitchValue.Text = $"{TuningPitchSlider.Value:+0;-0;0}";
         TuningReverbValue.Text = $"{TuningReverbSlider.Value:0}%";
         TuningEchoValue.Text = $"{TuningEchoSlider.Value:0}%";

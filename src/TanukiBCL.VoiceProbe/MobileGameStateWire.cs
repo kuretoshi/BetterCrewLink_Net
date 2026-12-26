@@ -32,18 +32,7 @@ internal static class MobileGameStateWire
             _ => "NONE"
         };
         game["comsSabotaged"] = state.CommsSabotaged;
-        if (game["players"] is JsonArray players && cosmetics is not null)
-            for (var index = 0; index < players.Count && index < state.Players.Count; index++)
-                if (players[index] is JsonObject player)
-                {
-                    if (cosmetics.PlayerParts.TryGetValue(state.Players[index].Id, out var parts))
-                        player["nosCosmetics"] = JsonSerializer.SerializeToNode(parts, Options);
-                    if (cosmetics.SnrPlayerParts?.TryGetValue(state.Players[index].Id, out var snrParts) == true)
-                        player["snrCosmetics"] = JsonSerializer.SerializeToNode(snrParts, Options);
-                    if (cosmetics.SnrPlayerScale?.TryGetValue(state.Players[index].Id, out var scale) == true)
-                        player["snrCosmeticScale"] = JsonSerializer.SerializeToNode(scale, Options);
-                }
-
+        SetCosmetics(game, state, cosmetics);
         return new
         {
             gameState = game,
@@ -66,4 +55,19 @@ internal static class MobileGameStateWire
             .Where(id => id.Length == 64 && id.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f'))
             .ToArray();
     }
+    private static void SetCosmetics(JsonObject game, AmongUsState state, MobileCosmeticFrame? cosmetics)
+    {
+        if (game["players"] is not JsonArray players || cosmetics is null) return;
+        for (var index = 0; index < players.Count && index < state.Players.Count; index++)
+            if (players[index] is JsonObject player)
+            {
+                if (cosmetics.PlayerParts.TryGetValue(state.Players[index].Id, out var parts))
+                    player["nosCosmetics"] = JsonSerializer.SerializeToNode(parts, Options);
+                if (cosmetics.SnrPlayerParts?.TryGetValue(state.Players[index].Id, out var snrParts) == true)
+                    player["snrCosmetics"] = JsonSerializer.SerializeToNode(snrParts, Options);
+                if (cosmetics.SnrPlayerScale?.TryGetValue(state.Players[index].Id, out var scale) == true)
+                    player["snrCosmeticScale"] = JsonSerializer.SerializeToNode(scale, Options);
+            }
+    }
+
 }

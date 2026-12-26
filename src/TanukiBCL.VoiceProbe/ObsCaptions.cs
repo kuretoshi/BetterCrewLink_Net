@@ -120,26 +120,7 @@ internal sealed class ObsCaptions : IDisposable
                 lock (gate)
                 {
                     if (token.IsCancellationRequested || inference is { IsCompleted: false }) continue;
-                    var now = Environment.TickCount64;
-                    foreach (var key in lines.Where(pair => pair.Value.Until <= now).Select(pair => pair.Key).ToArray())
-                        lines.Remove(key);
-                    foreach (var entry in audio.OrderByDescending(pair => pair.Value.Capture.Ended(now)))
-                    {
-                        if (entry.Value.Capture.Take(now) is not { } pcm) continue;
-                        inference = Task.Run(async () =>
-                        {
-                            var text = await LocalStoneSpeech.TranscribeCaption(pcm, token);
-                            if (string.IsNullOrWhiteSpace(text)) return;
-                            lock (gate)
-                            {
-                                if (token.IsCancellationRequested || !audio.TryGetValue(entry.Key, out var current) ||
-                                    !ReferenceEquals(current.Capture, entry.Value.Capture)) return;
-                                lines[entry.Key] = new Line(entry.Value.Speaker, text.Trim(),
-                                    Environment.TickCount64 + 5000);
-                            }
-                        });
-                        break;
-                    }
+                    ProcessCaptions(token);
                 }
             }
         }
@@ -245,4 +226,28 @@ internal sealed class ObsCaptions : IDisposable
         server?.Stop();
         lifetime.Dispose();
     }
+    private void ProcessCaptions(CancellationToken token)
+    {
+        var now = Environment.TickCount64;
+        foreach (var key in lines.Where(pair => pair.Value.Until <= now).Select(pair => pair.Key).ToArray())
+            lines.Remove(key);
+        foreach (var entry in audio.OrderByDescending(pair => pair.Value.Capture.Ended(now)))
+        {
+            if (entry.Value.Capture.Take(now) is not { } pcm) continue;
+            inference = Task.Run(async () =>
+            {
+                var text = await LocalStoneSpeech.TranscribeCaption(pcm, token);
+                if (string.IsNullOrWhiteSpace(text)) return;
+                lock (gate)
+                {
+                    if (token.IsCancellationRequested || !audio.TryGetValue(entry.Key, out var current) ||
+                        !ReferenceEquals(current.Capture, entry.Value.Capture)) return;
+                    lines[entry.Key] = new Line(entry.Value.Speaker, text.Trim(),
+                        Environment.TickCount64 + 5000);
+                }
+            });
+            break;
+        }
+    }
+
 }

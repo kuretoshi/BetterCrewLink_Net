@@ -1092,6 +1092,15 @@
                                                TextWrapping="Wrap" FontSize="12" Foreground="#B7AABD" Margin="0,8,0,0" />
                                 </StackPanel>
                                 <Border Height="1" Background="#3F3944" />
+                                <CheckBox x:Name="AutoPitchCheck" Margin="16,10" Content="声の高さを自動調整" Foreground="White"
+                                          Checked="AutoPitchChanged" Unchecked="AutoPitchChanged" />
+                                <Grid Margin="16,10" MinHeight="40">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="2*"/><ColumnDefinition Width="3*"/><ColumnDefinition Width="46"/></Grid.ColumnDefinitions>
+                                    <TextBlock Text="声質をそろえる強さ" VerticalAlignment="Center" TextWrapping="Wrap" />
+                                    <Slider x:Name="TuningTimbreSlider" Grid.Column="1" Style="{StaticResource VoiceTuningSliderStyle}" SmallChange="5" LargeChange="10"
+                                            ValueChanged="TuningSlider_ValueChanged" AutomationProperties.Name="声質をそろえる強さ" />
+                                    <TextBlock x:Name="TuningTimbreValue" Grid.Column="2" Style="{StaticResource VoiceTuningValueStyle}" />
+                                </Grid>
                                 <Grid Margin="16,10" MinHeight="40">
                                     <Grid.ColumnDefinitions><ColumnDefinition Width="2*"/><ColumnDefinition Width="3*"/></Grid.ColumnDefinitions>
                                     <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">

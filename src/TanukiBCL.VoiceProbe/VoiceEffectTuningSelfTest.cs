@@ -6,6 +6,13 @@ internal static class VoiceEffectTuningSelfTest
 {
     public static bool Verify()
     {
+        foreach (var hz in new[] { 120, 155, 300 })
+        {
+            var auto = new AutomaticVoice(48000);
+            var samples = Enumerable.Range(0, 24000).Select(i => (float)(.1 * Math.Sin(2 * Math.PI * hz * i / 48000))).ToArray();
+            auto.Process(new SourceFilterDsp(48000), samples, samples.Length, 70);
+            if (Math.Abs(auto.Ratio * hz - 220) > 6 || samples.Any(x => !float.IsFinite(x))) return false;
+        }
         if (VoiceEffectTunings.Ids.Length != 11) return false;
         foreach (var id in VoiceEffectTunings.Ids)
         {

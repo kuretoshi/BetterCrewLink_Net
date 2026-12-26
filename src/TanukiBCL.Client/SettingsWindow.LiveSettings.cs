@@ -12,6 +12,8 @@ public partial class SettingsWindow
     private readonly HashSet<string> failedSaveKeys = [];
     private void InitializeImmediateSettings()
     {
+        BindToggle(AutoPitchCheck, nameof(ClientSettings.VoiceEffectTunings));
+        BindSlider(TuningTimbreSlider, nameof(ClientSettings.VoiceEffectTunings));
         BindSlider(TuningPitchSlider, nameof(ClientSettings.VoiceEffectTunings));
         BindSlider(TuningReverbSlider, nameof(ClientSettings.VoiceEffectTunings));
         BindSlider(TuningEchoSlider, nameof(ClientSettings.VoiceEffectTunings));

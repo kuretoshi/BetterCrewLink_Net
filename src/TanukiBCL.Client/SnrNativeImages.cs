@@ -66,15 +66,7 @@ internal static class SnrNativeImages
         catch (OperationCanceledException) { return null; }
         try
         {
-            var helper = Path.Combine(AppContext.BaseDirectory, "RoleReaders", "tbcl-snr-cosmetics.exe");
-            if (!File.Exists(helper))
-            {
-                for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
-                {
-                    var development = Path.Combine(directory.FullName, "artifacts", "snr-cosmetics", "tbcl-snr-cosmetics.exe");
-                    if (File.Exists(development)) { helper = development; break; }
-                }
-            }
+            var helper = FindHelper();
             if (!File.Exists(helper)) return null;
             if (worker is null || worker.HasExited)
             {
@@ -157,4 +149,18 @@ internal static class SnrNativeImages
         }
         Console.WriteLine("[PASS] Real slow SNR worker: forty unique requests bounded to eight pending, total deadline and stalled-worker cleanup");
     }
+    private static string FindHelper()
+    {
+        var helper = Path.Combine(AppContext.BaseDirectory, "RoleReaders", "tbcl-snr-cosmetics.exe");
+        if (!File.Exists(helper))
+        {
+            for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
+            {
+                var development = Path.Combine(directory.FullName, "artifacts", "snr-cosmetics", "tbcl-snr-cosmetics.exe");
+                if (File.Exists(development)) { helper = development; break; }
+            }
+        }
+        return helper;
+    }
+
 }

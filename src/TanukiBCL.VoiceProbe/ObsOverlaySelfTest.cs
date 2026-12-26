@@ -24,6 +24,17 @@ internal static class ObsOverlaySelfTest
         };
         var peers = new Dictionary<int, ObsPeerState>();
         var player = state.Players[0];
+        var assetKey = new string('a', 64);
+        var parts = new Dictionary<int, IReadOnlyDictionary<string, string>>
+        {
+            [player.Id] = new Dictionary<string, string> { ["hat2"] = "nos-web://" + assetKey, ["visor2"] = "nos-web://" + assetKey }
+        };
+        var costume = new MobileCosmeticFrame(parts, new Dictionary<string, string> { [assetKey[..36]] = "data:image/png;base64,AAAA" });
+        var sample = new ObsOverlayPayloadCache().BuildIfChanged("test", state, peers, false, false, outfits: costume)!.Value;
+        var row = sample.GetProperty("overlayState").GetProperty("players")[0];
+        foreach (var slot in new[] { "hat2", "visor2" })
+            Check(row.GetProperty("outfit").GetProperty(slot).GetProperty("key").GetString() == assetKey[..36], "missing second layer");
+        Check(row.TryGetProperty("hatId", out _) && sample.GetProperty("outfitImages").TryGetProperty(assetKey[..36], out _), "legacy and new fields");
         var frame = VerifyFrame(state, "#112233", "#445566");
         Check(frame.GetProperty("nosColor").GetString() == "#33cc66", "live NoS color changed");
         state.GameState = GameState.Lobby;

@@ -33,22 +33,7 @@ public sealed class VoiceStoneDictionaryStore(string directory)
             string word = input.Trim().Normalize(NormalizationForm.FormKC);
             if (!VoiceStoneSpeech.ValidWord(word, 12)) throw new ArgumentException("単語は空白・記号を含めず、1〜12文字で入力してください。");
             if (!words.Add(MatchText(word))) throw new ArgumentException("同じ単語がすでに登録されています。");
-            var readings = new List<string>();
-            if (row.TryGetProperty("readings", out var aliases))
-            {
-                if (aliases.ValueKind != JsonValueKind.Array || aliases.GetArrayLength() > 3)
-                    throw new ArgumentException("別の表記・読み方は単語ごとに3件までです。");
-                foreach (var alias in aliases.EnumerateArray())
-                {
-                    if (alias.ValueKind != JsonValueKind.String || alias.GetString() is not { Length: <= 128 } spelling)
-                        throw new ArgumentException("読み方は32文字以内で入力してください。");
-                    string reading = spelling.Trim().Normalize(NormalizationForm.FormKC);
-                    if (reading.EnumerateRunes().Count() is < 1 or > 32
-                        || !reading.EnumerateRunes().All(r => Rune.IsLetterOrDigit(r) || r.Value is 'ー' or '々'))
-                        throw new ArgumentException("読み方は空白・記号を含めず、32文字以内で入力してください。");
-                    if (!readings.Contains(reading)) readings.Add(reading);
-                }
-            }
+            var readings = Readings(row);
             entries.Add(new(word, readings.ToArray()));
         }
         var result = new VoiceStoneDictionaryData(1, entries.ToArray());
@@ -180,4 +165,25 @@ public sealed class VoiceStoneDictionaryStore(string directory)
         if (!selected.Matched || selected.Word == null) return selected;
         return (true, runs.Any(r => Select(r, maximum, dictionary).Word == selected.Word) ? selected.Word : null);
     }
+    private static List<string> Readings(JsonElement row)
+    {
+        var readings = new List<string>();
+        if (row.TryGetProperty("readings", out var aliases))
+        {
+            if (aliases.ValueKind != JsonValueKind.Array || aliases.GetArrayLength() > 3)
+                throw new ArgumentException("別の表記・読み方は単語ごとに3件までです。");
+            foreach (var alias in aliases.EnumerateArray())
+            {
+                if (alias.ValueKind != JsonValueKind.String || alias.GetString() is not { Length: <= 128 } spelling)
+                    throw new ArgumentException("読み方は32文字以内で入力してください。");
+                string reading = spelling.Trim().Normalize(NormalizationForm.FormKC);
+                if (reading.EnumerateRunes().Count() is < 1 or > 32
+                    || !reading.EnumerateRunes().All(r => Rune.IsLetterOrDigit(r) || r.Value is 'ー' or '々'))
+                    throw new ArgumentException("読み方は空白・記号を含めず、32文字以内で入力してください。");
+                if (!readings.Contains(reading)) readings.Add(reading);
+            }
+        }
+        return readings;
+    }
+
 }

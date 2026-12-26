@@ -250,6 +250,7 @@ internal sealed class VoiceServerProbe : IAsyncDisposable
     public string AppVersion { get; init; } = string.Empty;
 
     /// <summary>Optional WPF renderer for v3.2.14 NoS images sent to the browser.</summary>
+    public Func<AmongUsState, MobileCosmeticFrame>? ObsFrameProvider { get; init; }
     public Func<AmongUsState, MobileCosmeticFrame>? MobileFrameProvider { get; init; }
     public Action<IReadOnlyList<string>?>? MobileCosmeticsRequested { get; init; }
 
@@ -347,8 +348,10 @@ internal sealed class VoiceServerProbe : IAsyncDisposable
              state.OldGameState == state.GameState))
             return;
         Volatile.Write(ref obsSecret, secret);
+        var outfits = !state.MixupSabotaged && state.Mod is (AmongUsModType.SuperNewRoles or AmongUsModType.NebulaOnTheShip)
+            ? ObsFrameProvider?.Invoke(state) : null;
         var data = obsPayloadCache.BuildIfChanged(secret, state, peers, localTalking, localUsingRadio,
-            appearances, assetSession);
+            appearances, assetSession, outfits: outfits);
         if (data is null) return;
         _ = RunPeerOperationAsync(() => socket.EmitAsync("signal", new { to = secret, data = data.Value })
             .WaitAsync(lifetimeToken));

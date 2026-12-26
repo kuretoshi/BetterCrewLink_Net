@@ -25,6 +25,9 @@ internal sealed class MobileCosmetics
     private int generation;
     private int bytes;
     private DateTimeOffset lastSentAt;
+    private DateTimeOffset lastObsSent;
+    private DateTimeOffset replayAt;
+    private readonly HashSet<string> obsSent = [];
 
     internal MobileCosmetics(NosCosmeticContents? contents = null) =>
         this.contents = contents ?? NosCosmeticContents.Shared;
@@ -37,6 +40,7 @@ internal sealed class MobileCosmetics
     private void ResetCore()
     {
         generation++;
+        obsSent.Clear();
         session = string.Empty;
         cache.Clear();
         pending.Clear();
@@ -56,7 +60,24 @@ internal sealed class MobileCosmetics
         }
     }
 
-    internal MobileCosmeticFrame Frame(AmongUsState state)
+    internal MobileCosmeticFrame Frame(AmongUsState state) => Frame(state, false);
+    internal MobileCosmeticFrame ObsFrame(AmongUsState state) => Frame(state, true);
+
+    private Dictionary<string,string>? NextObsImage(HashSet<string> active)
+    {
+        var now = DateTimeOffset.UtcNow;
+        if (now >= replayAt) { obsSent.Clear(); replayAt = now.AddSeconds(10); }
+        if (now - lastObsSent < TimeSpan.FromMilliseconds(120)) return null;
+        foreach (var source in active)
+        {
+            if (!cache.TryGetValue(source, out var asset) || asset.Png.Length > 96000 || !obsSent.Add(asset.Id)) continue;
+            lastObsSent = now;
+            return new() { [asset.Id[..36]] = asset.Png };
+        }
+        return null;
+    }
+
+    private MobileCosmeticFrame Frame(AmongUsState state, bool obs)
     {
         var nextSession = $"{state.LobbyCode}|{state.Mod}|{state.GameExecutablePath}";
         lock (gate)
@@ -77,85 +98,20 @@ internal sealed class MobileCosmetics
             foreach (var player in state.Players)
             {
                 if (player.Disconnected) continue;
-                var fallback = state.PlayerColors.Count > player.AppearanceColorId && player.AppearanceColorId >= 0
-                    ? AvatarImageFactory.GetSwatchColors(player.AppearanceColorId, state.PlayerColors).Main
-                    : Colors.White;
-                var nos = state.GameState == GameState.Lobby
-                    ? NosCosmeticContents.LobbyPlayer(player, fallback) : player.NosPlayer;
-                if (nos is null || contents.Cosmetics(nos) is not { } sourceParts) continue;
-                var parts = new Dictionary<string, string>();
-                foreach (var (part, key) in sourceParts)
-                {
-                    var source = $"{key}:{nos.ColorR:R},{nos.ColorG:R},{nos.ColorB:R}";
-                    active.Add(source);
-                    Load(source, key, nos.ColorR, nos.ColorG, nos.ColorB);
-                    string? id;
-                    lock (gate) id = cache.GetValueOrDefault(source).Id;
-                    parts[part switch
-                    {
-                        NosCosmeticPart.HatBack => "hatBack",
-                        NosCosmeticPart.BodyMask => "bodyMask",
-                        _ => part.ToString().ToLowerInvariant()
-                    }] = $"nos-web://{id ?? "pending"}";
-                }
-                if (parts.Count > 0) partsByPlayer[player.Id] = parts;
+                AddNosParts(state, player, active, partsByPlayer);
             }
         }
         if (state.Mod == AmongUsModType.SuperNewRoles && state.GameState is not (GameState.Menu or GameState.Unknown))
             foreach (var player in state.Players)
             {
                 if (player.Disconnected) continue;
-                var changed = player.CurrentOutfit is > 0 and <= 10;
-                string Select(string appearance, string normal) => changed || appearance.StartsWith("Modded_", StringComparison.Ordinal) ? appearance : normal;
-                var hat = Select(player.AppearanceHatId, player.HatId);
-                var visor = Select(player.AppearanceVisorId, player.VisorId);
-                var skin = Select(player.AppearanceSkinId, player.SkinId);
-                var colors = AvatarImageFactory.GetSwatchColors(player.AppearanceColorId >= 0 ? player.AppearanceColorId : player.ColorId, state.PlayerColors);
-                var parts = new Dictionary<string, string>();
-                var scale = new Dictionary<string, bool>();
-                foreach (var (name, id, part) in new (string, string?, CosmeticPart)[] {
-                    ("hat",hat,CosmeticPart.Hat),("hatBack",hat,CosmeticPart.HatBack),("skin",skin,CosmeticPart.Skin),("visor",visor,CosmeticPart.Visor),
-                    ("hat2",player.SnrHat2Id ?? player.SnrRole?.Hat2Id,CosmeticPart.Hat),
-                    ("hat2Back",player.SnrHat2Id ?? player.SnrRole?.Hat2Id,CosmeticPart.HatBack),
-                    ("visor2",player.SnrVisor2Id ?? player.SnrRole?.Visor2Id,CosmeticPart.Visor) })
-                {
-                    if (id is null || !id.StartsWith("Modded_", StringComparison.Ordinal)) continue;
-                    var source = $"snr:{state.GameExecutablePath}:{name}:{id}:{colors}";
-                    active.Add(source);
-                    LoadSnr(source, state.GameExecutablePath, id, part, colors);
-                    string? assetId;
-                    lock (gate) assetId = cache.GetValueOrDefault(source).Id;
-                    parts[name] = $"nos-web://{assetId ?? "pending"}";
-                    if (part == CosmeticPart.Visor)
-                    {
-                        bool? localScale;
-                        bool ready;
-                        lock (gate) ready = snrLayout.TryGetValue(source, out localScale);
-                        if (ready && localScale is null)
-                        {
-                            var definitions = CosmeticImages.GetSnrCatalogAsync();
-                            if (definitions.IsCompletedSuccessfully && definitions.Result.IsSnrVisor(id)) scale[name] = true;
-                            if (definitions.IsFaulted) _ = definitions.Exception;
-                        }
-                        else if (localScale == true) scale[name] = true;
-                    }
-                }
-                if (parts.Count > 0) snrPartsByPlayer[player.Id] = parts;
-                if (scale.Count > 0) snrScaleByPlayer[player.Id] = scale;
+                AddSnrParts(state, player, active, snrPartsByPlayer, snrScaleByPlayer);
             }
         Dictionary<string, string>? assets = null;
         lock (gate)
         {
             PruneRetries(active);
-            if (DateTimeOffset.UtcNow - lastSentAt >= TimeSpan.FromMilliseconds(100))
-                foreach (var source in active)
-                {
-                    if (!cache.TryGetValue(source, out var asset) || sent.Contains(asset.Id)) continue;
-                    assets = new Dictionary<string, string> { [asset.Id] = asset.Png };
-                    sent.Add(asset.Id);
-                    lastSentAt = DateTimeOffset.UtcNow;
-                    break;
-                }
+            assets = NextFrameImage(active, obs);
         }
         return new MobileCosmeticFrame(partsByPlayer, assets, snrPartsByPlayer, snrScaleByPlayer);
     }
@@ -420,4 +376,95 @@ internal sealed class MobileCosmetics
         transfer.Reset();
         Console.WriteLine("[PASS] 3.2.14 Web NoS layers, deduplicated transfer and targeted retry");
     }
+    private void SetVisorScale(string source, string id, string name, Dictionary<string, bool> scale)
+    {
+        bool? localScale;
+        bool ready;
+        lock (gate) ready = snrLayout.TryGetValue(source, out localScale);
+        if (ready && localScale is null)
+        {
+            var definitions = CosmeticImages.GetSnrCatalogAsync();
+            if (definitions.IsCompletedSuccessfully && definitions.Result.IsSnrVisor(id)) scale[name] = true;
+            if (definitions.IsFaulted) _ = definitions.Exception;
+        }
+        else if (localScale == true) scale[name] = true;
+    }
+
+    private void AddSnrParts(AmongUsState state, Player player, HashSet<string> active,
+        Dictionary<int, IReadOnlyDictionary<string, string>> snrPartsByPlayer,
+        Dictionary<int, IReadOnlyDictionary<string, bool>> snrScaleByPlayer)
+    {
+        var changed = player.CurrentOutfit is > 0 and <= 10;
+        string Select(string appearance, string normal) => changed || appearance.StartsWith("Modded_", StringComparison.Ordinal) ? appearance : normal;
+        var hat = Select(player.AppearanceHatId, player.HatId);
+        var visor = Select(player.AppearanceVisorId, player.VisorId);
+        var skin = Select(player.AppearanceSkinId, player.SkinId);
+        var colors = AvatarImageFactory.GetSwatchColors(player.AppearanceColorId >= 0 ? player.AppearanceColorId : player.ColorId, state.PlayerColors);
+        var parts = new Dictionary<string, string>();
+        var scale = new Dictionary<string, bool>();
+        foreach (var (name, id, part) in new (string, string?, CosmeticPart)[] {
+            ("hat",hat,CosmeticPart.Hat),("hatBack",hat,CosmeticPart.HatBack),("skin",skin,CosmeticPart.Skin),("visor",visor,CosmeticPart.Visor),
+            ("hat2",player.SnrHat2Id ?? player.SnrRole?.Hat2Id,CosmeticPart.Hat),
+            ("hat2Back",player.SnrHat2Id ?? player.SnrRole?.Hat2Id,CosmeticPart.HatBack),
+            ("visor2",player.SnrVisor2Id ?? player.SnrRole?.Visor2Id,CosmeticPart.Visor) })
+        {
+            if (id is null || !id.StartsWith("Modded_", StringComparison.Ordinal)) continue;
+            var source = $"snr:{state.GameExecutablePath}:{name}:{id}:{colors}";
+            active.Add(source);
+            LoadSnr(source, state.GameExecutablePath, id, part, colors);
+            string? assetId;
+            lock (gate) assetId = cache.GetValueOrDefault(source).Id;
+            parts[name] = $"nos-web://{assetId ?? "pending"}";
+            if (part == CosmeticPart.Visor)
+            {
+                SetVisorScale(source, id, name, scale);
+            }
+        }
+        if (parts.Count > 0) snrPartsByPlayer[player.Id] = parts;
+        if (scale.Count > 0) snrScaleByPlayer[player.Id] = scale;
+    }
+
+    private void AddNosParts(AmongUsState state, Player player, HashSet<string> active,
+        Dictionary<int, IReadOnlyDictionary<string, string>> partsByPlayer)
+    {
+        var fallback = state.PlayerColors.Count > player.AppearanceColorId && player.AppearanceColorId >= 0
+            ? AvatarImageFactory.GetSwatchColors(player.AppearanceColorId, state.PlayerColors).Main
+            : Colors.White;
+        var nos = state.GameState == GameState.Lobby
+            ? NosCosmeticContents.LobbyPlayer(player, fallback) : player.NosPlayer;
+        if (nos is null || contents.Cosmetics(nos) is not { } sourceParts) return;
+        var parts = new Dictionary<string, string>();
+        foreach (var (part, key) in sourceParts)
+        {
+            var source = $"{key}:{nos.ColorR:R},{nos.ColorG:R},{nos.ColorB:R}";
+            active.Add(source);
+            Load(source, key, nos.ColorR, nos.ColorG, nos.ColorB);
+            string? id;
+            lock (gate) id = cache.GetValueOrDefault(source).Id;
+            parts[part switch
+            {
+                NosCosmeticPart.HatBack => "hatBack",
+                NosCosmeticPart.BodyMask => "bodyMask",
+                _ => part.ToString().ToLowerInvariant()
+            }] = $"nos-web://{id ?? "pending"}";
+        }
+        if (parts.Count > 0) partsByPlayer[player.Id] = parts;
+    }
+
+    private Dictionary<string, string>? NextFrameImage(HashSet<string> active, bool obs)
+    {
+        Dictionary<string, string>? assets = null;
+        if (obs) return NextObsImage(active);
+        if (DateTimeOffset.UtcNow - lastSentAt >= TimeSpan.FromMilliseconds(100))
+            foreach (var source in active)
+            {
+                if (!cache.TryGetValue(source, out var asset) || sent.Contains(asset.Id)) continue;
+                assets = new Dictionary<string, string> { [asset.Id] = asset.Png };
+                sent.Add(asset.Id);
+                lastSentAt = DateTimeOffset.UtcNow;
+                break;
+            }
+        return assets;
+    }
+
 }

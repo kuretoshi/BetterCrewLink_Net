@@ -624,6 +624,7 @@ public partial class MainWindow : Window
         {
             AppVersion = AppVersionPolicy.WireVersion(UpdateCatalog.CurrentVersion),
             Captions = obsCaptions,
+            ObsFrameProvider = mobileCosmetics.ObsFrame,
             MobileFrameProvider = mobileCosmetics.Frame,
             MobileCosmeticsRequested = mobileCosmetics.Resend
         };

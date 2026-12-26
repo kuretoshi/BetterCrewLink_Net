@@ -15,13 +15,13 @@ internal sealed class ObsOverlayPayloadCache
     public JsonElement? BuildIfChanged(string secret, AmongUsState state,
         IReadOnlyDictionary<int, ObsPeerState> peers, bool localTalking, bool localUsingRadio,
         IReadOnlyList<ObsPlayerAppearance>? appearances = null, string? assetSession = null,
-        DateTimeOffset? now = null)
+        DateTimeOffset? now = null, MobileCosmeticFrame? outfits = null)
     {
         lock (gate)
         {
             buffer.Clear();
             using (var writer = new Utf8JsonWriter(buffer))
-                ObsOverlayWire.Write(writer, state, peers, localTalking, localUsingRadio, appearances, assetSession);
+                ObsOverlayWire.Write(writer, state, peers, localTalking, localUsingRadio, appearances, assetSession, outfits);
             var current = now ?? DateTimeOffset.UtcNow;
             if (secret == lastSecret && buffer.WrittenSpan.SequenceEqual(lastPayload) &&
                 current - lastSentAt < TimeSpan.FromSeconds(5)) return null;

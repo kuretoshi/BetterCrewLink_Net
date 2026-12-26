@@ -29,16 +29,21 @@ internal static class ObsOverlayWire
 
     public static void Write(Utf8JsonWriter writer, AmongUsState state,
         IReadOnlyDictionary<int, ObsPeerState> peers, bool localTalking, bool localUsingRadio,
-        IReadOnlyList<ObsPlayerAppearance>? appearances = null, string? assetSession = null)
+        IReadOnlyList<ObsPlayerAppearance>? appearances = null, string? assetSession = null, MobileCosmeticFrame? outfits = null)
     {
         writer.WriteStartObject();
+        if (outfits?.Assets is { Count: > 0 } assets)
+        {
+            writer.WritePropertyName("outfitImages");
+            JsonSerializer.Serialize(writer, assets);
+        }
         if (assetSession is not null) writer.WriteString("assetSession", assetSession);
         writer.WriteStartObject("overlayState");
         writer.WriteNumber("gameState", (int)state.GameState);
         writer.WriteStartArray("players");
         for (var index = 0; index < state.Players.Count; index++)
             WritePlayer(writer, state, state.Players[index], peers, localUsingRadio,
-                appearances is not null && index < appearances.Count ? appearances[index] : null);
+                appearances is not null && index < appearances.Count ? appearances[index] : null, outfits);
         writer.WriteEndArray();
         writer.WriteEndObject();
         WriteClientMap(writer, "otherTalking", state.Players, peers, talking: true);
@@ -55,11 +60,31 @@ internal static class ObsOverlayWire
         writer.WriteEndObject();
     }
 
+    private static void WriteOutfit(Utf8JsonWriter writer, Player player, MobileCosmeticFrame? frame)
+    {
+        if (frame is null || player.IsDead || player.Disconnected) return;
+        var parts = frame.SnrPlayerParts?.GetValueOrDefault(player.Id) ?? frame.PlayerParts.GetValueOrDefault(player.Id);
+        if (parts is null) return;
+        writer.WriteStartObject("outfit");
+        foreach (var (slot, source) in parts)
+        {
+            if (!source.StartsWith("nos-web://", StringComparison.Ordinal) || source.Length != 74) continue;
+            writer.WriteStartObject(slot);
+            writer.WriteString("key", source.AsSpan(10, 36));
+            writer.WriteString("top", "-52%");
+            writer.WriteString("width", "140%");
+            writer.WriteString("left", "-18px");
+            writer.WriteEndObject();
+        }
+        writer.WriteEndObject();
+    }
+
     private static void WritePlayer(Utf8JsonWriter writer, AmongUsState state, Player player,
-        IReadOnlyDictionary<int, ObsPeerState> peers, bool localUsingRadio, ObsPlayerAppearance? appearance)
+        IReadOnlyDictionary<int, ObsPeerState> peers, bool localUsingRadio, ObsPlayerAppearance? appearance, MobileCosmeticFrame? outfits)
     {
         var hasPeer = peers.TryGetValue(player.ClientId, out var peer);
         writer.WriteStartObject();
+        WriteOutfit(writer, player, outfits);
         writer.WriteNumber("id", player.Id);
         writer.WriteNumber("clientId", player.ClientId);
         writer.WriteBoolean("inVent", player.InVent && !(hasPeer && peer.CloneTalking));
