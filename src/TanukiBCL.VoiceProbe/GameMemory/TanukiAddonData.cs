@@ -17,7 +17,11 @@ internal static class TanukiAddonData
             int hero = data & 3, range = (data >> 2) & 63;
             bool active = (data & 0x100) != 0;
             if (hero == 3 || range > 60 || (!active && range != 0)) return null;
-            if (hero != 0) result.Heroes.Add(new() { PlayerId = player.PlayerId, Kind = hero == 1 ? "super" : "evil" });
+            if (hero != 0) result.Heroes.Add(new()
+            {
+                PlayerId = player.PlayerId, Kind = hero == 1 ? "super" : "evil",
+                Lowpass = v2 && (data & (1 << 11)) != 0
+            });
             if (active) result.Portable.Add(new() { PlayerId = player.PlayerId, ExtraRange = range / 2d });
         }
         return result;

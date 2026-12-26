@@ -10,8 +10,8 @@ using Vosk;
 
 namespace TanukiBCL.VoiceProbe;
 
-// One model and one recognizer per selected speaker. A PC selects its own mic;
-// the host additionally selects positively identified Web/mobile input streams.
+// One model and one recognizer per selected speaker. The host can also take
+// Web/mobile streams and explicit requests from PCs without a shared model.
 internal sealed class NosHeroSpeech : IDisposable
 {
     internal sealed record PlayerRequest(int PlayerId, string Kind, int Request, long Expires, string[] Words, int MaxCharacters = 0, string? Recognizer = null, long RecordUntil = 0, long RecordStarted = 0);
@@ -48,21 +48,22 @@ internal sealed class NosHeroSpeech : IDisposable
     private bool host;
     private readonly Dictionary<string, CancellationTokenSource> pending = [];
     private readonly ConcurrentQueue<(string Session, PlayerRequest Job, string? Word)> results = new();
-    private readonly Dictionary<int, (CancellationTokenSource Token, PlayerRequest[] Jobs, string InputKey)> livePending = [];
+    private const int LiveTimeoutMs = 18_000;
+    private readonly Dictionary<int, (CancellationTokenSource Token, PlayerRequest[] Jobs, string InputKey, bool ColdStart)> livePending = [];
     private readonly ConcurrentQueue<(string Session, PlayerRequest[] Jobs, string InputKey, long At, string? Text)> liveResults = new();
     private long nextPoll, retryAt;
     private bool disposed;
     private static long Now => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
     public NosHeroSpeech() => worker = Task.Run(Work);
-    public void Update(int gamePid, AmongUsState state, IEnumerable<int> webPlayers)
+    public void Update(int gamePid, AmongUsState state, IEnumerable<int> remotePlayers, bool delegated = false)
     {
         host = state.IsHost;
         // Dead players can still hold an ordinary voice-authentication task.
         // The addon publishes jobs for them only while that task is open.
         var local = state.Players.FirstOrDefault(p => p.IsLocal && !p.Disconnected);
         bool enabled = TanukiAddon.IsEnabled(state) && state.GameState is GameState.Tasks or GameState.Discussion;
-        var selected = local is null ? Array.Empty<int>() : new[] { local.Id };
-        if (state.IsHost) selected = selected.Concat(webPlayers).Distinct().ToArray();
+        var selected = local is null || !RecogniseHere(true, host, null, delegated) ? Array.Empty<int>() : new[] { local.Id };
+        if (host) selected = selected.Concat(remotePlayers).Distinct().ToArray();
         Volatile.Write(ref selectedPlayers, enabled ? selected : []);
         Volatile.Write(ref pid, enabled ? gamePid : 0);
         if (!enabled) armed.Clear();
@@ -115,16 +116,18 @@ internal sealed class NosHeroSpeech : IDisposable
         var selected = Volatile.Read(ref selectedPlayers);
         var jobs = current.Players.Where(p => selected.Contains(p.PlayerId)).ToArray();
         foreach (var (id, entry) in livePending.ToArray())
-            if (!LocalStoneSpeech.Enabled || mutedPlayers.ContainsKey(id) || !captures.TryGetValue(id, out var capture) || capture.InputKey != entry.InputKey || !entry.Jobs.Any(j => jobs.Any(p => SameLive(j, p, now))))
+            if (entry.Token.IsCancellationRequested || !LocalStoneSpeech.Enabled || mutedPlayers.ContainsKey(id) || !captures.TryGetValue(id, out var capture) || capture.InputKey != entry.InputKey || !entry.Jobs.Any(j => jobs.Any(p => SameLive(j, p, now))))
             { entry.Token.Cancel(); entry.Token.Dispose(); livePending.Remove(id); }
         while (liveResults.TryDequeue(out var result))
         {
-            if (livePending.TryGetValue(result.Jobs[0].PlayerId, out var entry) && entry.InputKey == result.InputKey)
-            { livePending.Remove(result.Jobs[0].PlayerId); entry.Token.Dispose(); }
-            if (result.Text == null || result.Session != current.Token || now - result.At > 5000 || !LocalStoneSpeech.Enabled ||
+            // An expired operation must not consume the next clip for the same input.
+            if (!livePending.TryGetValue(result.Jobs[0].PlayerId, out var entry) || !ReferenceEquals(entry.Jobs, result.Jobs)) continue;
+            livePending.Remove(result.Jobs[0].PlayerId);
+            entry.Token.Dispose();
+            if (result.Text == null || result.Session != current.Token || !LocalStoneSpeech.Enabled ||
                 !captures.TryGetValue(result.Jobs[0].PlayerId, out var capture) || capture.InputKey != result.InputKey || mutedPlayers.ContainsKey(result.Jobs[0].PlayerId)) continue;
             foreach (var job in result.Jobs)
-                if (!handled.Contains(Key(job)) && jobs.Any(p => SameLive(job, p, now)) &&
+                if (LiveResultInTime(job, entry.ColdStart, now - result.At) && !handled.Contains(Key(job)) && jobs.Any(p => SameLive(job, p, now)) &&
                     (job.Kind == "ng" ? HeardForbiddenWord(result.Text, job.Words, true, VoiceStoneDictionaryStore.ForRoom(current.StoneDictionary)) : HeardTransformation(result.Text, job.Words, true, VoiceStoneDictionaryStore.ForRoom(current.StoneDictionary))))
                 { handled.Add(Key(job)); SendWord(job); }
         }
@@ -145,6 +148,8 @@ internal sealed class NosHeroSpeech : IDisposable
             SendReady(id, LocalStoneSpeech.Enabled && jobs.Any(p => p.PlayerId == id && p.Kind == "stone"));
         Reconcile(jobs, now);
     }
+    internal static bool LiveResultInTime(PlayerRequest job, bool coldStart, long ageMs) =>
+        ageMs <= (coldStart && job.Kind == "ng" ? LiveTimeoutMs : 5000);
     internal static bool SameLive(PlayerRequest a, PlayerRequest b, long now) => Key(a) == Key(b) && a.Words.SequenceEqual(b.Words) && b.Request > 0 && b.Expires > now;
     private void LoadModel()
     {
@@ -196,9 +201,9 @@ internal sealed class NosHeroSpeech : IDisposable
                 if (livePcm != null)
                 {
                     var liveToken = CancellationTokenSource.CreateLinkedTokenSource(cancellation.Token);
-                    liveToken.CancelAfter(18000);
+                    liveToken.CancelAfter(LiveTimeoutMs);
                     string liveSession = descriptor.Token, inputKey = capture.InputKey; var liveStopToken = liveToken.Token;
-                    livePending[liveJobs[0].PlayerId] = (liveToken, liveJobs, inputKey);
+                    livePending[liveJobs[0].PlayerId] = (liveToken, liveJobs, inputKey, !LocalStoneSpeech.IsWarm);
                     _ = Task.Run(async () => {
                         string? text = null;
                         try { text = await LocalStoneSpeech.TranscribeText(livePcm, liveStopToken); }
@@ -276,35 +281,43 @@ internal sealed class NosHeroSpeech : IDisposable
         handled.Add(Key(job));
         SendWord(job, word);
     }
-    internal static bool RecogniseHere(bool local, bool host, string? platform) => local || host && platform is "web" or "mobile";
+    internal static bool RecogniseHere(bool local, bool host, string? platform, bool delegated = false) =>
+        local ? host || !delegated : host && (platform is "web" or "mobile" || platform == "desktop" && delegated);
     private static string Normalise(string text) => new(Regex.Replace(text.Normalize(NormalizationForm.FormKC).ToLowerInvariant(), @"[\s、。！!？?・]", "")
         .Select(c => c is >= 'ァ' and <= 'ヶ' ? (char)(c - 0x60) : c).ToArray());
     internal static bool HeardForbiddenWord(string text, string[] words, bool final, VoiceStoneDictionaryData? dictionary = null)
     {
         if (!final || text.Length > 4096) return false;
-        text = VoiceStoneDictionaryStore.Apply(text, dictionary ?? VoiceStoneDictionaryStore.Empty, true);
-        words = words.Select(word => VoiceStoneDictionaryStore.Apply(word, dictionary ?? VoiceStoneDictionaryStore.Empty, true)).ToArray();
-        if (new[] { text }.Concat(words).Any(t => Regex.IsMatch(t, @"[\p{IsCJKUnifiedIdeographs}々〆]")))
+        // A compound or contextual IME reading can hide a literal hit in the sentence.
+        if (ContainsForbidden(text, words)) return true;
+        if (dictionary is { Entries.Length: > 0 })
         {
-            if (!OperatingSystem.IsWindows()) return false;
-            try
-            {
-                var readings = JapaneseReading.Read(new[] { text }.Concat(words).ToArray());
-                text = readings[0];
-                words = readings.Skip(1).Where(t => !Regex.IsMatch(t, @"[\p{IsCJKUnifiedIdeographs}々〆]")).ToArray();
-            }
-            catch { return false; }
+            text = VoiceStoneDictionaryStore.Apply(text, dictionary, true);
+            words = words.Select(word => VoiceStoneDictionaryStore.Apply(word, dictionary, true)).ToArray();
+            if (ContainsForbidden(text, words)) return true;
         }
-        string normal = NormaliseForbidden(text);
-        return words.Any(w => { string word = NormaliseForbidden(w); return word.Length >= 2 && normal.Contains(word); });
+        static bool HasKanji(string s) => Regex.IsMatch(s, @"[\p{IsCJKUnifiedIdeographs}々〆]");
+        if (!OperatingSystem.IsWindows() || !(HasKanji(text) || words.Any(HasKanji))) return false;
+        try
+        {
+            var readings = JapaneseReading.Read(new[] { text }.Concat(words).Select(Normalise).ToArray());
+            return ContainsForbidden(readings[0], readings.Skip(1).Where(w => !HasKanji(w)));
+        }
+        catch { return false; }
     }
-    private static string NormaliseForbidden(string text)
+    private static bool ContainsForbidden(string text, IEnumerable<string> words)
+    {
+        static string Spelling(string value) => Regex.Replace(Normalise(value), @"(^|[^a-z])ng(?=$|[^a-z])", "$1えぬじー");
+        string spelling = Spelling(text), normal = ExpandLongVowels(spelling);
+        // In そのうた, folding the preceding の and う must not conceal うた.
+        return words.Select(Spelling).Any(word => word.Length >= 2 &&
+            (spelling.Contains(word) || normal.Contains(ExpandLongVowels(word))));
+    }
+    private static string ExpandLongVowels(string reading)
     {
         // Keep kana long-vowel spelling equivalent only for NG matching.
         string[] groups = ["ぁあかがさざただなはばぱまゃやらゎわゕ", "ぃいきぎしじちぢにひびぴみりゐ", "ぅうくぐすずつづぬふぶぷむゅゆるゔ", "ぇえけげせぜてでねへべぺめれゑゖ", "ぉおこごそぞとどのほぼぽもょよろを"];
         var result = new StringBuilder();
-        // IME keeps NG as Latin letters; expand only the standalone initialism.
-        string reading = Regex.Replace(Normalise(text), @"(^|[^a-z])ng(?=$|[^a-z])", "$1えぬじー");
         foreach (char c in reading)
         {
             int vowel = (c == 'ー' || c == 'う') && result.Length > 0 ? Array.FindIndex(groups, group => group.Contains(result[result.Length - 1])) : -1;

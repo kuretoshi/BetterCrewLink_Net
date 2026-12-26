@@ -30,7 +30,8 @@ internal sealed class VoiceServerProbe : IAsyncDisposable
     private readonly ConcurrentDictionary<int, NosRadioReport> nosRadioReports = new();
     private readonly ConcurrentDictionary<int, (int ClientId, bool Active, DateTimeOffset ReceivedAt)> nosPseudocideReports = new();
     private readonly ConcurrentDictionary<string, string> peerAppVersions = new();
-    private readonly ConcurrentDictionary<string, (string Lobby, string Platform, long Until)> peerSpeechPlatforms = new();
+    private readonly ConcurrentDictionary<string, SpeechPeer> peerSpeechPlatforms = new();
+    private int? lastSpeechHost;
     private DateTimeOffset appVersionSentAt;
     private string appVersionSession = string.Empty;
     private string versionWarning = string.Empty;
@@ -557,7 +558,6 @@ internal sealed class VoiceServerProbe : IAsyncDisposable
         }
         audioSession?.UpdateInterviews(state);
         audioSession?.UpdateParrots(options.GameProcessId ?? 0, state, spatialVoiceSettings.CommsSabotage && state.CommsSabotaged && state.Players.FirstOrDefault(p => p.IsLocal)?.IsImpostor != true);
-        audioSession?.UpdateHeroSpeech(options.GameProcessId ?? 0, state);
         if (state.Mod != AmongUsModType.NebulaOnTheShip || state.GameState is not (GameState.Tasks or GameState.Discussion))
             audioSession?.ClearDyingVoiceRecordings();
         var localPlayer = state.Players.FirstOrDefault(player => player.IsLocal);
@@ -570,6 +570,7 @@ internal sealed class VoiceServerProbe : IAsyncDisposable
         SyncNosRadioReports(state);
         SyncNosPseudocide(state);
         SyncAppVersion(state);
+        audioSession?.UpdateHeroSpeech(options.GameProcessId ?? 0, state, DelegatedToHost(state));
         SyncTohReports(state);
         if (state.HostId > 0)
         {
@@ -963,7 +964,7 @@ internal sealed class VoiceServerProbe : IAsyncDisposable
             {
                 audioSession.UpdateInterviews(initialState);
                 audioSession.UpdateParrots(options.GameProcessId ?? 0, initialState, spatialVoiceSettings.CommsSabotage && initialState.CommsSabotaged && initialState.Players.FirstOrDefault(p => p.IsLocal)?.IsImpostor != true);
-                audioSession.UpdateHeroSpeech(options.GameProcessId ?? 0, initialState);
+                audioSession.UpdateHeroSpeech(options.GameProcessId ?? 0, initialState, DelegatedToHost(initialState));
                 var local = initialState.Players.FirstOrDefault(player => player.IsLocal);
                 audioSession.UpdateLocalMegaphoneRecording(
                     initialState.NosMegaphones.FirstOrDefault(entry => entry.PlayerId == local?.Id),
@@ -1624,24 +1625,61 @@ internal sealed class VoiceServerProbe : IAsyncDisposable
         RefreshPeerMixes();
     }
 
+    internal readonly record struct SpeechPeer(string Lobby, int Client, int Host, string Platform, bool Delegated, long Until)
+    {
+        internal bool Current(AmongUsState state, int client, long now) =>
+            Client == client && Lobby == state.LobbyCode && Host == state.HostId && Until > now;
+
+        internal static SpeechPeer Read(AmongUsState state, int client, string platform, JsonElement data, long now)
+        {
+            bool delegated = platform == "desktop" && client != state.ClientId && state.HostId > 0 &&
+                (state.IsHost
+                    ? state.HostId == state.ClientId && data.TryGetProperty("speechHostId", out var target) &&
+                        target.ValueKind == JsonValueKind.Number && target.TryGetInt32(out int id) && id == state.ClientId
+                    : client == state.HostId && data.TryGetProperty("speechAccepted", out var accepted) &&
+                        accepted.ValueKind == JsonValueKind.Array && accepted.GetArrayLength() <= 255 &&
+                        accepted.EnumerateArray().Any(n => n.ValueKind == JsonValueKind.Number && n.TryGetInt32(out int value) && value == state.ClientId));
+            return new(state.LobbyCode, client, state.HostId, platform, delegated, now + 6500);
+        }
+    }
+
+    private static int? RequestedSpeechHost(AmongUsState state) =>
+        TanukiAddon.IsEnabled(state) && !state.IsHost && state.HostId > 0 && !LocalStoneSpeech.Available ? state.HostId : null;
+
+    private bool DelegatedToHost(AmongUsState state)
+    {
+        if (RequestedSpeechHost(state) is not int host || !state.Players.Any(p => p.ClientId == host && !p.Disconnected)) return false;
+        long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        return peerSpeechPlatforms.Any(pair => pair.Value.Delegated && pair.Value.Current(state, host, now) &&
+            peerClientIds.TryGetValue(pair.Key, out int client) && client == host);
+    }
+
     private void SyncAppVersion(AmongUsState state)
     {
         if (AppVersion.Length == 0) return;
         var inactive = state.GameState is GameState.Menu or GameState.Unknown;
-        var session = $"{state.LobbyCode}|{state.ClientId}";
+        var session = $"{state.LobbyCode}|{state.ClientId}|{state.HostId}";
         if (inactive || session != appVersionSession)
         {
             peerAppVersions.Clear();
-        peerSpeechPlatforms.Clear();
+            peerSpeechPlatforms.Clear();
             appVersionSentAt = default;
             appVersionSession = session;
         }
         var now = DateTimeOffset.UtcNow;
-        if (!inactive && now - appVersionSentAt >= TimeSpan.FromSeconds(3))
+        int? speechHostId = inactive ? null : RequestedSpeechHost(state);
+        if (!inactive && (speechHostId != lastSpeechHost || now - appVersionSentAt >= TimeSpan.FromSeconds(3)))
         {
+            lastSpeechHost = speechHostId;
+            int[]? speechAccepted = state.IsHost && TanukiAddon.IsEnabled(state) && audioSession != null
+                ? peerSpeechPlatforms.Where(pair => pair.Value.Delegated && peerClientIds.TryGetValue(pair.Key, out int client) &&
+                    pair.Value.Current(state, client, now.ToUnixTimeMilliseconds()) &&
+                    state.Players.Any(p => p.ClientId == client && !p.Disconnected))
+                    .Select(pair => pair.Value.Client).Distinct().ToArray() : null;
             var payload = JsonSerializer.Serialize(new
             {
-                type = "app-version", lobbyCode = state.LobbyCode, version = AppVersion, platform = "desktop"
+                type = "app-version", lobbyCode = state.LobbyCode, version = AppVersion, platform = "desktop",
+                speechHostId, speechAccepted
             });
             foreach (var socketId in peerClientIds.Keys)
                 peerManager.TrySendPeerData(socketId, payload);
@@ -1666,7 +1704,12 @@ internal sealed class VoiceServerProbe : IAsyncDisposable
         peerAppVersions[remoteSocketId] = version;
         if (data.TryGetProperty("platform", out var platform) && platform.ValueKind == JsonValueKind.String &&
             platform.GetString() is "desktop" or "web" or "mobile")
-            peerSpeechPlatforms[remoteSocketId] = (state.LobbyCode, platform.GetString()!, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + 6500);
+        {
+            var peer = SpeechPeer.Read(state, clientId, platform.GetString()!, data, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+            if (state.IsHost && peer.Delegated != (peerSpeechPlatforms.TryGetValue(remoteSocketId, out var old) && old.Delegated))
+                appVersionSentAt = default;
+            peerSpeechPlatforms[remoteSocketId] = peer;
+        }
         else peerSpeechPlatforms.TryRemove(remoteSocketId, out _);
         UpdateVersionWarning();
     }
@@ -2196,10 +2239,11 @@ internal sealed class VoiceServerProbe : IAsyncDisposable
             IsImpostorRadioActive(clientId), airshipSpawnFallback.IsActive(currentGameState, DateTimeOffset.UtcNow));
         audioSession?.SetInterviewPeer(socketId, other.Id, !other.Disconnected && !playerConfig.IsMuted && playerConfig.Volume > 0d);
         audioSession?.SetParrotPeer(socketId, other.Id, !other.Disconnected && !other.IsDead && !playerConfig.IsMuted && playerConfig.Volume > 0d && !IsImpostorRadioActive(clientId), playerConfig.IsMuted ? 0d : playerConfig.Volume);
-        bool webSpeech = peerSpeechPlatforms.TryGetValue(socketId, out var speechPeer) && speechPeer.Lobby == currentGameState.LobbyCode &&
-            speechPeer.Until > DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() && NosHeroSpeech.RecogniseHere(false, currentGameState.IsHost, speechPeer.Platform);
+        bool remoteSpeech = peerSpeechPlatforms.TryGetValue(socketId, out var speechPeer) &&
+            speechPeer.Current(currentGameState, clientId, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()) &&
+            NosHeroSpeech.RecogniseHere(false, currentGameState.IsHost, speechPeer.Platform, speechPeer.Delegated);
         // The addon limits ghost recognition to an open voice-authentication task.
-        audioSession?.SetHeroPeer(socketId, other.Id, webSpeech && !other.Disconnected);
+        audioSession?.SetHeroPeer(socketId, other.Id, remoteSpeech && !other.Disconnected);
         mix = playerConfig.Apply(mix);
         var effect = VoiceEffectRuntimePolicy.Select(currentGameState, me, other,
             activeLobbySettings, spatialVoiceSettings, mix, localVoiceEffectStrengths,

@@ -79,7 +79,12 @@ internal static class SpatialVoicePolicy
             return mix with { Gain = 0d, Reason = "limit-speech" };
         var jamming = VoiceJammingPolicy.For(state, other.Id);
         if (jamming?.Muted == true) return mix with { Gain = 0d, Reason = "voice-jamminger" };
-        if (jamming?.Lowpass == true) mix = mix with { FixerLowpass = true, Muffled = false, CameraMuffled = false };
+        var heroLowpass = state.Mod == AmongUsModType.NebulaOnTheShip && state.GameState == GameState.Tasks &&
+            !other.IsDead && !other.Disconnected && !other.IsDummy &&
+            state.NosHeroTransforms.Any(hero => hero.PlayerId == other.Id && hero.IsValid && hero.Lowpass) &&
+            state.NosAddonIds.Contains("tanuki.bcl.roles", StringComparer.Ordinal);
+        if (jamming?.Lowpass == true || heroLowpass)
+            mix = mix with { FixerLowpass = true, Muffled = false, CameraMuffled = false };
         if (mix.Audible && voiceOther != other && !state.AirshipMeetingByOutfit)
             mix = mix with { Reverb = settings.SnrPushReverb, ReverbStrength = settings.SnrPushReverbStrength };
         mix = mix.Audible && state.Mod == AmongUsModType.NebulaOnTheShip &&

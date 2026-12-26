@@ -1,3 +1,6 @@
+using System.Text.Json;
+using TanukiBCL.VoiceProbe.GameMemory;
+
 namespace TanukiBCL.VoiceProbe;
 
 internal static class DistributedSpeechSelfTest
@@ -11,6 +14,21 @@ internal static class DistributedSpeechSelfTest
             Check(NosHeroSpeech.RecogniseHere(true, host, platform), "Local microphone stays local");
             Check(NosHeroSpeech.RecogniseHere(false, host, platform) == (host && platform is "web" or "mobile"), "Remote routing");
         }
+        var room = new AmongUsState { LobbyCode = "SPEECH", ClientId = 11, HostId = 11, IsHost = true };
+        var ask = JsonSerializer.SerializeToElement(new { speechHostId = 11 });
+        var ack = JsonSerializer.SerializeToElement(new { speechAccepted = new[] { 22 } });
+        var route = VoiceServerProbe.SpeechPeer.Read(room, 22, "desktop", ask, 100);
+        Check(route.Delegated && route.Current(room, 22, 150), "Desktop requests the current host");
+        Check(!route.Current(room, 33, 150) && !route.Current(room, 22, 6600), "Identity and expiry");
+        Check(NosHeroSpeech.RecogniseHere(false, true, "desktop", route.Delegated), "Delegated PC stream");
+        Check(!NosHeroSpeech.RecogniseHere(false, false, "desktop", true), "No guest processes other PCs");
+        Check(!VoiceServerProbe.SpeechPeer.Read(room, 22, "desktop", ack, 100).Delegated, "No implicit PC fallback");
+        room.ClientId = 22; room.IsHost = false;
+        var confirmed = VoiceServerProbe.SpeechPeer.Read(room, 11, "desktop", ack, 100);
+        Check(confirmed.Delegated && !NosHeroSpeech.RecogniseHere(true, false, null, confirmed.Delegated), "Confirmed host takes over");
+        Check(!VoiceServerProbe.SpeechPeer.Read(room, 33, "desktop", ack, 100).Delegated, "Ignore non-host acknowledgement");
+        room.HostId = 33;
+        Check(!confirmed.Current(room, 11, 101), "Host migration revokes acknowledgement");
         Check(NosHeroSpeech.HeardForbiddenWord("イン ポスターだ", ["いんぽすたー"], true), "Kana and spaces");
         foreach (string text in new[] { "エヌジーワード", "えぬじいわーど", "これはエヌ・ジー ワードです", "Ｎ Ｇワード" })
             Check(NosHeroSpeech.HeardForbiddenWord(text, ["NGワード"], true), "NG initialism matches its Japanese reading");
@@ -24,6 +42,15 @@ internal static class DistributedSpeechSelfTest
             Check(!NosHeroSpeech.HeardForbiddenWord(sentence, ["タスク", "たすく"], false), "An unfinished sentence cannot kill");
         }
         Check(!NosHeroSpeech.HeardForbiddenWord("今から投票します", ["タスク", "たすく"], true), "A sentence without the assigned NG word cannot kill");
+        Check(NosHeroSpeech.HeardForbiddenWord("今日は一日中タスクです", ["一日"], true), "A contextual IME reading cannot hide the literal NG word");
+        Check(NosHeroSpeech.HeardForbiddenWord("そのうたがいい", ["うた"], true), "The preceding vowel cannot absorb the start of the NG word");
+        Check(NosHeroSpeech.HeardForbiddenWord("そのウタゴエが好きです", ["歌声", "うたごえ"], true), "Explicit reading in a mixed sentence");
+        Check(!NosHeroSpeech.HeardForbiddenWord("今日は一日中タスクです", ["一日"], false), "Even a literal hit must be final");
+        Check(!NosHeroSpeech.HeardForbiddenWord("今日は一回だけです", ["一日"], true), "An incomplete word cannot kill");
+        var compound = new VoiceStoneDictionaryData(1, [new("緊急会議", ["ぼたん"])]);
+        Check(NosHeroSpeech.HeardForbiddenWord("今から緊急会議を開きます", ["会議"], true, compound), "A longer dictionary entry cannot erase a literal hit");
+        Check(NosHeroSpeech.HeardForbiddenWord("今からぼたんを押します", ["緊急会議"], true, compound), "Dictionary reading in a sentence with unrelated kanji");
+        Check(!NosHeroSpeech.HeardForbiddenWord(new string('あ', 4095) + "タスク", ["タスク"], true), "The direct match respects the text limit");
         Check(!NosHeroSpeech.HeardForbiddenWord("タスク", ["タスク"], false), "Partial text cannot kill");
         Check(!NosHeroSpeech.HeardForbiddenWord("タスク", ["投票"], true), "Other player's word does not match");
         Check(NosHeroSpeech.HeardForbiddenWord("ジールと申します", ["ジイル"], true), "Observed shared-model long vowel spelling");
@@ -99,6 +126,9 @@ internal static class DistributedSpeechSelfTest
         stoneActivity.Append(tone, 1800);
         Check(stoneActivity.Ended(2250), "A later utterance can retry an empty recognition result");
         var ng = new NosHeroSpeech.PlayerRequest(1, "ng", 1, 1400, ["タスク"]);
+        Check(NosHeroSpeech.LiveResultInTime(ng, true, 6800) && NosHeroSpeech.SameLive(ng, ng with { Expires = 8100 }, 6800), "NG survives initial model loading with a renewed deadline");
+        Check(!NosHeroSpeech.LiveResultInTime(ng, false, 6800) && !NosHeroSpeech.LiveResultInTime(ng with { Kind = "hero" }, true, 6800), "Warm requests and hero triggers retain their 5 s limit");
+        Check(!NosHeroSpeech.LiveResultInTime(ng, true, 18001) && !NosHeroSpeech.SameLive(ng, ng, 6800), "Worker timeout and expired assignment still reject a cold result");
         Check(NosHeroSpeech.SameLive(ng, ng with { Expires = 5000 }, 3000), "NG heartbeat renewals preserve request identity");
         Check(!NosHeroSpeech.SameLive(ng, ng with { Expires = 5000, Words = ["会議"] }, 3000), "Changed word rejects stale result");
         Check(!NosHeroSpeech.SameLive(ng, ng with { Expires = 5000, Request = 2 }, 3000), "Changed request rejects stale result");

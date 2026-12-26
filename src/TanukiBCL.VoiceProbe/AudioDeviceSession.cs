@@ -423,14 +423,14 @@ internal sealed class AudioDeviceSession : IDisposable
         if (id < 0) { parrotInputs.TryRemove(peer, out _); return; }
         parrotInputs[peer] = id; parrots.SetSource(id, allowed, volume);
     }
-    public void UpdateHeroSpeech(int pid, AmongUsState state)
+    public void UpdateHeroSpeech(int pid, AmongUsState state, bool delegated = false)
     {
         if (!TanukiAddon.IsEnabled(state))
         {
             Interlocked.Exchange(ref heroSpeech, null)?.Dispose();
             return;
         }
-        (heroSpeech ??= new NosHeroSpeech()).Update(pid, state, heroInputs.Values);
+        (heroSpeech ??= new NosHeroSpeech()).Update(pid, state, heroInputs.Values, delegated);
     }
     public void SetHeroPeer(string peerId, int id, bool alive)
     {

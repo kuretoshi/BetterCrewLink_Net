@@ -210,6 +210,7 @@ internal static class NosSnapshotSelfTest
                 BitConverter.GetBytes(0x544CFE00 | (data & 511)).CopyTo(player, 92);
                 var v2 = TanukiAddonData.Read(NosSnapshotReader.ReadSnapshot(layout, Read));
                 if (v2 == null || v2.Heroes.Count != result.Heroes.Count || v2.Portable.Count != result.Portable.Count ||
+                    hero != 0 && (result.Heroes[0].Lowpass || !v2.Heroes[0].Lowpass) ||
                     half >= 0 && v2.Portable[0].ExtraRange != half / 2d)
                     throw new InvalidOperationException("AddonData v2 flags failed");
                 BitConverter.GetBytes(0x544B0001).CopyTo(header, 24);

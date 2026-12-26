@@ -43,7 +43,7 @@ internal static class VoiceDisguiseEffectPolicy
         }
         if (!audible || speaker.IsDead || speaker.Disconnected || speaker.Bugged || speaker.IsDummy)
             return null;
-        // The Hero transformation costume preserves the speaker's normal voice.
+        // Hero costumes skip disguise effects. SpatialVoicePolicy handles the optional low-pass filter.
         if (state.Mod == AmongUsModType.NebulaOnTheShip && state.GameState == GameState.Tasks &&
             state.NosHeroTransforms.Any(entry => entry.IsValid && entry.PlayerId == speaker.Id)) return null;
         if (state.Mod == AmongUsModType.NebulaOnTheShip && lobby.NosCitrusVoiceEffect &&

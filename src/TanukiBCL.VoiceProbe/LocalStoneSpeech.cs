@@ -36,6 +36,8 @@ public static class LocalStoneSpeech
     private static readonly SemaphoreSlim Gate = new(1, 1);
     private static Process? process;
     private static bool useBase, adapted;
+    private static volatile bool warm;
+    internal static bool IsWarm => warm;
     private static long lastUsed;
     internal static Task<string?> TranscribeText(byte[] pcm, CancellationToken token) => Transcribe(pcm, 12, token, true);
     internal static Task<string?> TranscribeCaption(byte[] pcm, CancellationToken token) => Transcribe(pcm, 12, token, text: true, captions: true);
@@ -65,16 +67,18 @@ public static class LocalStoneSpeech
             using var result = JsonDocument.Parse(line);
             if (result.RootElement.GetProperty("id").GetString() != id || result.RootElement.TryGetProperty("error", out _)) throw new IOException("Speech worker inference failed");
             Error = "";
-            if (text) { string? transcript = result.RootElement.GetProperty("text").GetString(); return transcript is { Length: <= 4096 } ? transcript : null; }
-            string transcriptForStone = result.RootElement.TryGetProperty("text", out var full) && full.ValueKind == JsonValueKind.String ? full.GetString() ?? "" : "";
-            return VoiceStoneDictionaryStore.StoneText(transcriptForStone, maximum, dictionary ?? VoiceStoneDictionaryStore.Empty);
+            string? transcript = result.RootElement.TryGetProperty("text", out var full) && full.ValueKind == JsonValueKind.String ? full.GetString() : null;
+            // A silence-only response may not have loaded the speech recognizer.
+            if (!string.IsNullOrEmpty(transcript)) warm = true;
+            if (text) return transcript is { Length: <= 4096 } ? transcript : null;
+            return VoiceStoneDictionaryStore.StoneText(transcript ?? "", maximum, dictionary ?? VoiceStoneDictionaryStore.Empty);
         }
         catch (OperationCanceledException) { Stop(); return null; }
         catch (Exception ex) when (ex is IOException or JsonException or InvalidOperationException or System.ComponentModel.Win32Exception)
         { if (adapted) useBase = true; Stop(); Error = "高精度ローカル認識に失敗しました。モデル・接続を確認してください。"; return null; }
         finally { Gate.Release(); }
     }
-    private static void Stop() { if (process != null) { try { if (!process.HasExited) process.Kill(); } catch { } process.Dispose(); process = null; } }
+    private static void Stop() { warm = false; if (process != null) { try { if (!process.HasExited) process.Kill(); } catch { } process.Dispose(); process = null; } }
     public static void Close() { if (!Gate.Wait(0)) return; try { Stop(); } finally { Gate.Release(); } }
     internal static void Idle() { if (Environment.TickCount64 - lastUsed > 30000) Close(); }
 }
