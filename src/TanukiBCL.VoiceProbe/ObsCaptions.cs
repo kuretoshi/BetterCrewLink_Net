@@ -11,12 +11,13 @@ namespace TanukiBCL.VoiceProbe;
 public sealed record CaptionOptions(bool Enabled = false, bool Peers = true, bool Names = true,
     bool PlayerColors = true, string Color = "#202020", string Font = "", int Size = 0,
     int Outlines = 1, string Inner = "#ffffff", string Outer = "#000000", string Third = "#ffffff",
-    int InnerWidth = 0, int OuterWidth = 0, int ThirdWidth = 0, string Source = "")
+    int InnerWidth = 0, int OuterWidth = 0, int ThirdWidth = 0, string Source = "", int MaxSpeakers = 3)
 {
     public CaptionOptions Normalize() => this with
     {
         Color = ColorOr(Color, "#202020"), Inner = ColorOr(Inner, "#ffffff"),
         Outer = ColorOr(Outer, "#000000"), Third = ColorOr(Third, "#ffffff"),
+        MaxSpeakers = Math.Clamp(MaxSpeakers, 1, 20),
         Size = Math.Clamp(Size, 0, 160), Outlines = Math.Clamp(Outlines, 1, 3),
         InnerWidth = Math.Clamp(InnerWidth, 0, 20), OuterWidth = Math.Clamp(OuterWidth, 0, 20),
         ThirdWidth = Math.Clamp(ThirdWidth, 0, 20), Font = Font is { Length: <= 180 } ? Font.Trim() : "",
@@ -56,7 +57,7 @@ internal sealed class ObsCaptions : IDisposable
         lock (gate)
         {
             if (value.Peers != options.Peers || !value.Enabled) Clear();
-            options = value;
+            options = value.Normalize();
             if (value.Enabled || value.Source.Length > 0) Open(value.Source);
             enabled = value.Enabled && port > 0;
             if (enabled && recognition is null)
@@ -84,7 +85,7 @@ internal sealed class ObsCaptions : IDisposable
             if (!audio.TryGetValue(key, out var entry))
             {
                 if (audio.Count >= 20) return;
-                entry = (new LiveSpeechAudio(), new Speaker(name, color));
+                entry = (new LiveSpeechAudio(captions: true), new Speaker(name, color));
             }
             var reduced = new byte[pcm.Length / (3 * channels) * 2];
             for (int output = 0, i = 0; output < reduced.Length; output += 2, i += 3 * channels)
@@ -214,7 +215,7 @@ internal sealed class ObsCaptions : IDisposable
         lock (gate)
         {
             var visible = lines.Values.Where(line => line.Until > Environment.TickCount64)
-                .OrderByDescending(line => line.Until).Take(3).Reverse().Select(line => new
+                .OrderByDescending(line => line.Until).Take(options.MaxSpeakers).Reverse().Select(line => new
                 {
                     name = options.Names ? line.Speaker.Name : "",
                     text = line.Text,

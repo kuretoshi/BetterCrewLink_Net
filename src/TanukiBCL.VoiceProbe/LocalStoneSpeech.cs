@@ -35,6 +35,7 @@ public static class LocalStoneSpeech
     }
     private static readonly SemaphoreSlim Gate = new(1, 1);
     private static Process? process;
+    private static bool useBase, adapted;
     private static long lastUsed;
     internal static Task<string?> TranscribeText(byte[] pcm, CancellationToken token) => Transcribe(pcm, 12, token, true);
     internal static Task<string?> TranscribeCaption(byte[] pcm, CancellationToken token) => Transcribe(pcm, 12, token, text: true, captions: true);
@@ -50,7 +51,10 @@ public static class LocalStoneSpeech
             {
                 Stop();
                 var info = new ProcessStartInfo(Path.Combine(Root, "runtime", "TanukiSpeechWorker.exe")) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true, StandardOutputEncoding = Encoding.UTF8, StandardInputEncoding = new UTF8Encoding(false) };
-                info.ArgumentList.Add(Root); process = Process.Start(info) ?? throw new IOException("Speech worker unavailable");
+                var model = useBase ? Root : await JapaneseSpeech.Model.WaitAsync(token);
+                token.ThrowIfCancellationRequested();
+                adapted = model != Root;
+                info.ArgumentList.Add(model); process = Process.Start(info) ?? throw new IOException("Speech worker unavailable");
                 process.BeginErrorReadLine();
             }
             string id = Guid.NewGuid().ToString("N");
@@ -67,7 +71,7 @@ public static class LocalStoneSpeech
         }
         catch (OperationCanceledException) { Stop(); return null; }
         catch (Exception ex) when (ex is IOException or JsonException or InvalidOperationException or System.ComponentModel.Win32Exception)
-        { Stop(); Error = "高精度ローカル認識に失敗しました。モデル・接続を確認してください。"; return null; }
+        { if (adapted) useBase = true; Stop(); Error = "高精度ローカル認識に失敗しました。モデル・接続を確認してください。"; return null; }
         finally { Gate.Release(); }
     }
     private static void Stop() { if (process != null) { try { if (!process.HasExited) process.Kill(); } catch { } process.Dispose(); process = null; } }

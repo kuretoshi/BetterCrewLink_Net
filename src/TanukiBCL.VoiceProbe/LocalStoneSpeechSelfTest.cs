@@ -13,6 +13,13 @@ internal static class LocalStoneSpeechSelfTest
             throw new Exception("Shared speech prerequisite detection or download routing failed");
         LocalStoneSpeech.RefreshStatus();
         if (!LocalStoneSpeech.Available) throw new InvalidOperationException("Prepare the shared speech cache first");
+        if (await JapaneseSpeech.Model == LocalStoneSpeech.Root) throw new Exception("Japanese adaptation not active");
+        if (new CaptionOptions().MaxSpeakers != 3 || new CaptionOptions(MaxSpeakers: 0).Normalize().MaxSpeakers != 1 ||
+            new CaptionOptions(MaxSpeakers: 21).Normalize().MaxSpeakers != 20) throw new Exception("Caption speaker bounds");
+        var audio = new LiveSpeechAudio(captions: true);
+        for (int i = 0; i < 36; ++i) audio.Append(Enumerable.Repeat((byte)5, 3200).ToArray(), 1000 + i * 100);
+        if (audio.Ended(4719) || !audio.Ended(4720) || audio.Take(4720)?.Length != 36 * 3200 || audio.Take(4800) != null)
+            throw new Exception("Caption phrase boundary");
         string preference=Path.Combine(LocalStoneSpeech.Root,"preferences.json");
         byte[]? previous=File.Exists(preference)?File.ReadAllBytes(preference):null;
         try
@@ -25,6 +32,7 @@ internal static class LocalStoneSpeechSelfTest
                 using var pcm=new MemoryStream();wave.CopyTo(pcm);
                 using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(18));
                 string? result=await LocalStoneSpeech.Transcribe(pcm.ToArray(),8,timeout.Token);
+                if (string.IsNullOrWhiteSpace(await LocalStoneSpeech.TranscribeCaption(pcm.ToArray(), timeout.Token))) throw new Exception("Empty Japanese caption");
                 if (result!=word) throw new Exception("Native local word recognition failed");
             }
             foreach (var (file,kind,words) in new[] { ("Microsoft_Haruka_Desktop-6.wav","hero",new[]{"変身"}), ("Microsoft_Haruka_Desktop-3.wav","ng",new[]{"タスク"}), ("Microsoft_Haruka_Desktop-5.wav","ng",new[]{"インポスター"}) })

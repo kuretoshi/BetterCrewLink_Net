@@ -75,6 +75,10 @@ public partial class SettingsWindow
 
         Toggle(Label("音声を文字起こしする", "Transcribe speech"), captionDraft.Enabled, value => captionDraft with { Enabled = value });
         Toggle(Label("聞こえている参加者の声も字幕にする", "Include audible participants"), captionDraft.Peers, value => captionDraft with { Peers = value });
+        panel.Children.Add(Heading(Label("字幕の同時表示人数", "Maximum speakers shown at once")));
+        var speakers = new ComboBox { ItemsSource = Enumerable.Range(1, 20), SelectedItem = captionDraft.MaxSpeakers };
+        speakers.SelectionChanged += (_, _) => { if (speakers.SelectedItem is int count) Save(captionDraft with { MaxSpeakers = count }); };
+        panel.Children.Add(speakers);
         Toggle(Label("字幕にプレイヤー名を表示", "Show player names"), captionDraft.Names, value => captionDraft with { Names = value });
         Toggle(Label("字幕にプレイヤー色を使う", "Use player colors"), captionDraft.PlayerColors, value => captionDraft with { PlayerColors = value });
         Input(Label("字幕の文字色", "Text color"), captionDraft.Color, value => captionDraft with { Color = value }, ["#ffffff", "#000000", "#202020"]);
