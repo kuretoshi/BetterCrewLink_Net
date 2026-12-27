@@ -249,7 +249,7 @@ public partial class OverlayWindow : Window
         var state = game;
         if (state is null || !double.IsFinite(Width) || !double.IsFinite(Height) ||
             Width <= 0 || Height <= 0) return;
-        var isTasks = state.GameState == GameState.Tasks;
+        var inGame = state.GameState is GameState.Tasks or GameState.Discussion;
         var mod = state.Mod switch
         {
             AmongUsModType.None => string.Empty,
@@ -267,13 +267,11 @@ public partial class OverlayWindow : Window
         WatermarkNosStatus.Text = nosFailed ? state.NosReadStatus!.Message : string.Empty;
         WatermarkNosStatus.Visibility = nosFailed ? Visibility.Visible : Visibility.Collapsed;
         WatermarkTitle.TextWrapping = WatermarkServer.TextWrapping = nosFailed ? TextWrapping.Wrap : TextWrapping.NoWrap;
-        WatermarkTitle.TextAlignment = isTasks ? TextAlignment.Center : TextAlignment.Left;
+        WatermarkTitle.TextAlignment = TextAlignment.Center;
         WatermarkServer.TextAlignment = WatermarkNosStatus.TextAlignment = WatermarkTitle.TextAlignment;
         Watermark.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-        Canvas.SetLeft(Watermark, isTasks ? Math.Max(0, (Width - Watermark.DesiredSize.Width) / 2d) : 10d);
-        Canvas.SetTop(Watermark, isTasks ? state.Mod == AmongUsModType.NebulaOnTheShip ? 58d : 10d
-            : state.Mod == AmongUsModType.SuperNewRoles ? 96d
-            : state.Mod == AmongUsModType.NebulaOnTheShip ? 58d : 8d);
+        Canvas.SetLeft(Watermark, Math.Max(0, Width * (inGame ? 0.55 : 0.5) - Watermark.DesiredSize.Width / 2d));
+        Canvas.SetTop(Watermark, 10d);
 
         RenderAvatars(state);
         RenderMeeting(state);
@@ -540,6 +538,14 @@ public partial class OverlayWindow : Window
                 window.WatermarkTitle.Text != $"TanukiBCL.Net {VoiceView.FormatVersionLabel(UpdateCatalog.CurrentVersion)}")
                 throw new InvalidOperationException("Overlay render smoke test failed");
             state.Mod = AmongUsModType.NebulaOnTheShip;
+            foreach (var phase in new[] { GameState.Lobby, GameState.Tasks, GameState.Discussion })
+            {
+                state.GameState = phase;
+                window.Update(state, new Dictionary<int, OverlayPeerStatus> { [2] = new(true, true, false) }, false, false, false);
+                var center = Canvas.GetLeft(window.Watermark) + window.Watermark.DesiredSize.Width / 2d;
+                if (Math.Abs(center - (phase == GameState.Lobby ? 640 : 704)) > 0.01 || Canvas.GetTop(window.Watermark) != 10)
+                    throw new InvalidOperationException($"Unexpected watermark position in {phase}");
+            }
             state.NosReadStatus = new NosReadStatus(true, "NoS読み取り失敗: test", 20261005);
             window.Update(state, new Dictionary<int, OverlayPeerStatus>
                 { [2] = new(true, true, false) }, false, false, false);
