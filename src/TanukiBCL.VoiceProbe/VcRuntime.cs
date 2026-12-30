@@ -3,7 +3,7 @@ namespace TanukiBCL.VoiceProbe;
 public static class VcRuntime
 {
     public const string DownloadPage = "https://learn.microsoft.com/ja-jp/cpp/windows/latest-supported-vc-redist";
-    public const string ModelInstaller = "https://github.com/kuretoshi/TanukiBCL/releases/download/v3.2.69/TanukiBCL-SharedSpeech-Setup-2.0.2.1.exe";
+    public const string ModelInstaller = "https://github.com/kuretoshi/TanukiBCL/releases/download/v3.2.84/TanukiBCL-SharedSpeech-Setup-2.0.2.2.exe";
     private static readonly string[] Required = ["msvcp140.dll", "msvcp140_1.dll", "vcruntime140.dll", "vcruntime140_1.dll"];
     private static readonly object Gate = new();
     private static long nextCheck;

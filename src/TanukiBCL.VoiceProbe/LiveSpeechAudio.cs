@@ -5,6 +5,7 @@ internal sealed class LiveSpeechAudio(bool captions = false)
 {
     private readonly Queue<(long At, byte[] Pcm)> chunks = new();
     private long started, voiced, submitted, lastAt;
+    private int pendingBytes;
     private bool dirty;
     public void Append(byte[] pcm, long at)
     {
@@ -18,6 +19,7 @@ internal sealed class LiveSpeechAudio(bool captions = false)
         while (chunks.Count > 0 && chunks.Peek().At + chunks.Peek().Pcm.Length / 32 <= end - 8000) chunks.Dequeue();
         if (energy / (pcm.Length / 2) >= 0.000001) { if (started == 0) started = at; voiced = end; dirty = true; }
         if (started == 0) while (chunks.Count > 0 && chunks.Peek().At <= end - 300) chunks.Dequeue();
+        pendingBytes = started == 0 ? chunks.Sum(c => c.Pcm.Length) : pendingBytes + pcm.Length;
     }
     public bool Ended(long now)
     {
@@ -25,16 +27,25 @@ internal sealed class LiveSpeechAudio(bool captions = false)
         if (!captions) return dirty && now - voiced >= 350;
         return now - voiced >= 360 || now - started >= 7500 || (now - started >= 3500 && now - voiced >= 120);
     }
-    public byte[]? Take(long now)
+    public byte[]? Take(long now) => TakeLive(now, false)?.Pcm;
+    public (byte[] Pcm, bool HeroOnly, bool Final)? TakeLive(long now, bool transform)
     {
         bool ended = Ended(now);
         if (started == 0 || now - started < 150) return null;
-        if (!ended && (!dirty || now - Math.Max(started, submitted) < (captions ? 1150 : 1200))) return null;
+        // Extra hero previews do not advance the regular NG / task submission clock.
+        bool heroOnly = !ended && now - Math.Max(started, submitted) < (captions ? 1150 : 1200);
+        const int stepBytes = 400 * 32; // 400 ms at 16 kHz mono, independent of poll jitter.
+        if (heroOnly && (!transform || pendingBytes < stepBytes)) return null;
+        if (!ended && !dirty) return null;
         if (!dirty) { Reset(); return null; } // The last preview already contains all voiced samples.
-        byte[] pcm = chunks.SelectMany(c => c.Pcm).ToArray();
-        submitted = now; dirty = false;
+        pendingBytes = heroOnly ? pendingBytes % stepBytes : 0;
+        var samples = chunks.SelectMany(c => c.Pcm);
+        if (pendingBytes > 0) samples = samples.Take(chunks.Sum(c => c.Pcm.Length) - pendingBytes);
+        byte[] pcm = samples.ToArray();
+        if (!heroOnly) submitted = now;
+        dirty = transform; // A pause still gets a final pass after the last preview.
         if (ended) Reset();
-        return pcm.Length >= 3200 ? pcm : null;
+        return pcm.Length >= 3200 ? (pcm, heroOnly, ended) : null;
     }
-    public void Reset() { chunks.Clear(); started = voiced = submitted = lastAt = 0; dirty = false; }
+    public void Reset() { chunks.Clear(); started = voiced = submitted = lastAt = 0; pendingBytes = 0; dirty = false; }
 }

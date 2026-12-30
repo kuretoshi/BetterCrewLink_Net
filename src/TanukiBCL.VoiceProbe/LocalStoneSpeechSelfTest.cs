@@ -13,7 +13,12 @@ internal static class LocalStoneSpeechSelfTest
             throw new Exception("Shared speech prerequisite detection or download routing failed");
         LocalStoneSpeech.RefreshStatus();
         if (!LocalStoneSpeech.Available) throw new InvalidOperationException("Prepare the shared speech cache first");
-        if (await JapaneseSpeech.Model == LocalStoneSpeech.Root) throw new Exception("Japanese adaptation not active");
+        if (await JapaneseSpeech.Model == LocalStoneSpeech.Root)
+        {
+            using var graph = File.OpenRead(Path.Combine(LocalStoneSpeech.Root, "sensevoice", "model.int8.onnx"));
+            if (Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(graph)) != "4D6896718CA71263DAEAAA3F62B3B3191652DF73C4498DF789A5E7C2066CD462")
+                throw new Exception("Japanese adaptation not active");
+        }
         if (new CaptionOptions().MaxSpeakers != 3 || new CaptionOptions(MaxSpeakers: 0).Normalize().MaxSpeakers != 1 ||
             new CaptionOptions(MaxSpeakers: 21).Normalize().MaxSpeakers != 20) throw new Exception("Caption speaker bounds");
         var audio = new LiveSpeechAudio(captions: true);

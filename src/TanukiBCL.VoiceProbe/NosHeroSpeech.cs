@@ -20,7 +20,7 @@ internal sealed class NosHeroSpeech : IDisposable
     private sealed class Capture(PlayerRequest[] jobs, string signature, VoskRecognizer? recognizer) : IDisposable
     {
         public PlayerRequest[] Jobs = jobs;
-        public readonly string Signature = signature;
+        public string Signature = signature;
         public readonly string InputKey = Guid.NewGuid().ToString("N");
         public readonly VoskRecognizer? Recognizer = recognizer;
         public long PartialAt;
@@ -49,7 +49,7 @@ internal sealed class NosHeroSpeech : IDisposable
     private readonly Dictionary<string, CancellationTokenSource> pending = [];
     private readonly ConcurrentQueue<(string Session, PlayerRequest Job, string? Word)> results = new();
     private const int LiveTimeoutMs = 18_000;
-    private readonly Dictionary<int, (CancellationTokenSource Token, PlayerRequest[] Jobs, string InputKey, bool ColdStart)> livePending = [];
+    private readonly Dictionary<int, (CancellationTokenSource Token, PlayerRequest[] Jobs, string InputKey, bool ColdStart, bool Final)> livePending = [];
     private readonly ConcurrentQueue<(string Session, PlayerRequest[] Jobs, string InputKey, long At, string? Text)> liveResults = new();
     private long nextPoll, retryAt;
     private bool disposed;
@@ -100,6 +100,8 @@ internal sealed class NosHeroSpeech : IDisposable
             DllNotFoundException or TypeInitializationException or InvalidOperationException or SocketException)
         { Clear(); retryAt = now + 10000; Console.WriteLine($"[HeroSpeech] 日本語認識を準備できません: {ex.GetType().Name}"); }
     }
+    // Protocol 2 shares the hero channel with authentication and radio tasks above one billion.
+    internal static bool IsTransformation(PlayerRequest p) => p.Kind == "hero" && p.Request is > 0 and < 1_000_000_000;
     private static bool Buffered(PlayerRequest p) => p.Recognizer == "local-neural";
     private static bool SharedLive(PlayerRequest p) => p.Kind != "stone" && LocalStoneSpeech.Enabled;
     private static bool BufferedOrWarm(PlayerRequest p) => Buffered(p) || SharedLive(p) || p.Kind == "stone" && p.Request == 0 && LocalStoneSpeech.Enabled;
@@ -128,7 +130,7 @@ internal sealed class NosHeroSpeech : IDisposable
                 !captures.TryGetValue(result.Jobs[0].PlayerId, out var capture) || capture.InputKey != result.InputKey || mutedPlayers.ContainsKey(result.Jobs[0].PlayerId)) continue;
             foreach (var job in result.Jobs)
                 if (LiveResultInTime(job, entry.ColdStart, now - result.At) && !handled.Contains(Key(job)) && jobs.Any(p => SameLive(job, p, now)) &&
-                    (job.Kind == "ng" ? HeardForbiddenWord(result.Text, job.Words, true, VoiceStoneDictionaryStore.ForRoom(current.StoneDictionary)) : HeardTransformation(result.Text, job.Words, true, VoiceStoneDictionaryStore.ForRoom(current.StoneDictionary))))
+                    (job.Kind == "ng" ? HeardForbiddenWord(result.Text, job.Words, true, VoiceStoneDictionaryStore.ForRoom(current.StoneDictionary)) : HeardTransformation(result.Text, job.Words, entry.Final || !IsTransformation(job), VoiceStoneDictionaryStore.ForRoom(current.StoneDictionary))))
                 { handled.Add(Key(job)); SendWord(job); }
         }
         if (model != null && !jobs.Any(p => !BufferedOrWarm(p))) { foreach (int id in captures.Keys.ToArray()) Stop(id); model.Dispose(); model = null; }
@@ -173,14 +175,23 @@ internal sealed class NosHeroSpeech : IDisposable
     }
     private static string Key(PlayerRequest job) => $"{job.PlayerId}|{job.Kind}|{job.Request}";
     private static string Signature(PlayerRequest[] jobs) => string.Join(';', jobs.Select(p => Key(p) + "|" + string.Join('|', p.Words) + "|" + p.MaxCharacters + "|" + p.Recognizer).Order());
+    // After an early hero hit only an unchanged NG job may keep the unsubmitted speech.
+    internal static bool ContinuesNg(PlayerRequest[] before, PlayerRequest[] after, long now) =>
+        before.Any(IsTransformation) && after.All(j => j.Kind == "ng" || j.Kind == "hero" && j.Request == 0) &&
+        after.Any(j => j.Kind == "ng" && before.Any(p => SameLive(p, j, now)));
     private void Reconcile(PlayerRequest[] jobs, long now)
     {
         var groups = jobs.Where(p => (BufferedOrWarm(p) || p.Request > 0 && p.Expires > now && !handled.Contains(Key(p))) && !mutedPlayers.ContainsKey(p.PlayerId))
             .GroupBy(p => p.PlayerId).ToDictionary(g => g.Key, g => g.ToArray());
         foreach (var (id, capture) in captures.ToArray())
         {
-            if (!groups.TryGetValue(id, out var current) || Signature(current) != capture.Signature) Stop(id);
-            else capture.Jobs = current;
+            if (!groups.TryGetValue(id, out var current)) { Stop(id); continue; }
+            string signature = Signature(current);
+            if (signature != capture.Signature &&
+                !(LocalStoneSpeech.Enabled && capture.Recognizer == null && ContinuesNg(capture.Jobs, current, now)))
+            { Stop(id); continue; }
+            capture.Signature = signature;
+            capture.Jobs = current;
         }
         foreach (var (id, entries) in groups)
         {
@@ -197,16 +208,16 @@ internal sealed class NosHeroSpeech : IDisposable
             var liveJobs = capture.Jobs.Where(j => SharedLive(j) && j.Request > 0 && j.Expires > now && !handled.Contains(Key(j))).ToArray();
             if (liveJobs.Length > 0 && !livePending.ContainsKey(liveJobs[0].PlayerId) && pending.Count + livePending.Count < 4 && descriptor != null)
             {
-                var livePcm = capture.Live.Take(now);
-                if (livePcm != null)
+                if (capture.Live.TakeLive(now, liveJobs.Any(IsTransformation)) is { } clip)
                 {
+                    if (clip.HeroOnly) liveJobs = liveJobs.Where(IsTransformation).ToArray();
                     var liveToken = CancellationTokenSource.CreateLinkedTokenSource(cancellation.Token);
                     liveToken.CancelAfter(LiveTimeoutMs);
                     string liveSession = descriptor.Token, inputKey = capture.InputKey; var liveStopToken = liveToken.Token;
-                    livePending[liveJobs[0].PlayerId] = (liveToken, liveJobs, inputKey, !LocalStoneSpeech.IsWarm);
+                    livePending[liveJobs[0].PlayerId] = (liveToken, liveJobs, inputKey, !LocalStoneSpeech.IsWarm, clip.Final);
                     _ = Task.Run(async () => {
                         string? text = null;
-                        try { text = await LocalStoneSpeech.TranscribeText(livePcm, liveStopToken); }
+                        try { text = await LocalStoneSpeech.TranscribeText(clip.Pcm, liveStopToken); }
                         catch (OperationCanceledException) when (liveStopToken.IsCancellationRequested) { }
                         catch (Exception ex) when (ex is IOException or JsonException or InvalidOperationException) { Console.WriteLine("[HeroSpeech] 共有モデルの認識を完了できませんでした。"); }
                         if (!liveStopToken.IsCancellationRequested) liveResults.Enqueue((liveSession, liveJobs, inputKey, now, text));
@@ -268,8 +279,11 @@ internal sealed class NosHeroSpeech : IDisposable
         if (job.Kind == "stone") { AcceptStone(job, tokens, final); return; }
         bool matched = job.Kind == "ng" ? HeardForbiddenWord(text, job.Words, final, VoiceStoneDictionaryStore.ForRoom(descriptor?.StoneDictionary)) : HeardTransformation(text, job.Words, final, VoiceStoneDictionaryStore.ForRoom(descriptor?.StoneDictionary));
         if (!matched) { if (job.Kind == "hero") capture.PartialAt = 0; return; }
-        if (!final && capture.PartialAt == 0) { capture.PartialAt = Now; return; }
-        if (!final && Now - capture.PartialAt < 180) return;
+        if (!final && !IsTransformation(job))
+        {
+            if (capture.PartialAt == 0) capture.PartialAt = Now;
+            if (Now - capture.PartialAt < 180) return;
+        }
         handled.Add(Key(job));
         SendWord(job);
     }

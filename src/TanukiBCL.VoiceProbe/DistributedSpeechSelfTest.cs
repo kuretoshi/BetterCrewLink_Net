@@ -93,6 +93,17 @@ internal static class DistributedSpeechSelfTest
         var ng = new NosHeroSpeech.PlayerRequest(1, "ng", 6, 11000, ["タスク", "たすく"]);
         var descriptor = new NosHeroSpeech.Descriptor(2, 99, 12345, new string('a', 32), 10000, [hero, ng]);
         Check(NosHeroSpeech.Valid(descriptor, 99, 10000), "Hero and NG can coexist");
+        Check(NosHeroSpeech.ContinuesNg([hero, ng], [hero with { Request = 0 }, ng], 10000) &&
+            !NosHeroSpeech.ContinuesNg([hero, ng], [ng with { Request = 7 }], 10000) &&
+            !NosHeroSpeech.ContinuesNg([ng], [hero, ng], 10000), "Only the same NG job keeps speech after an early hero match");
+        Check(NosHeroSpeech.IsTransformation(hero) && !NosHeroSpeech.IsTransformation(ng) &&
+            !NosHeroSpeech.IsTransformation(hero with { Request = 0 }) &&
+            !NosHeroSpeech.IsTransformation(hero with { Request = 1000000001 }) &&
+            !NosHeroSpeech.IsTransformation(hero with { Request = 1500000001 }), "Only armed heroes skip the stability delay");
+        foreach (string partial in new[] { "変身", "変身して助けに", "いまヘン シンする", "ここで、変身" })
+            Check(NosHeroSpeech.HeardTransformation(partial, ["変身"], false), "First matching partial: " + partial);
+        Check(NosHeroSpeech.HeardTransformation("今からジョウ チャクして", ["蒸着", "じょうちゃく"], false) &&
+            !NosHeroSpeech.HeardTransformation("いま変", ["変身"], false), "Full custom reading, no word fragments");
         Check(NosHeroSpeech.Valid(descriptor with { Players = [hero with { Words = ["蒸着", "じょうちゃく"] }, ng] }, 99, 10000), "Custom words pass protocol validation");
         Check(!NosHeroSpeech.Valid(descriptor with { Protocol = 1 }, 99, 10000), "Old protocol rejected");
         Check(!NosHeroSpeech.Valid(descriptor with { Players = [hero, hero] }, 99, 10000), "Duplicate jobs rejected");
@@ -108,6 +119,29 @@ internal static class DistributedSpeechSelfTest
         void Check(bool ok, string name) { if (!ok) throw new InvalidOperationException(name); }
         byte[] tone = new byte[3200];
         for (int i = 0; i < tone.Length; i += 2) { tone[i] = 208; tone[i + 1] = 7; }
+        var jittered = new LiveSpeechAudio();
+        for (int i = 0; i < 11; i++)
+        {
+            jittered.Append(tone, 1000 + i * 100);
+            if (i is 5 or 10) Check(jittered.TakeLive(1100 + i * 100, true)?.Pcm.Length == (i == 5 ? 400 : 800) * 32,
+                "Preview boundaries follow the audio instead of poll jitter");
+        }
+        Check(jittered.TakeLive(2450, true)?.Pcm.Length == 1100 * 32, "Final pass preserves the full tail");
+        var live = new LiveSpeechAudio();
+        for (int i = 0; i < 12; i++)
+        {
+            live.Append(tone, 1000 + i * 100);
+            if (i == 3 || i == 7)
+            {
+                long now = 1100 + i * 100;
+                Check(live.TakeLive(now, false) == null, "No early task / NG transcript");
+                Check(live.TakeLive(now, true) is { HeroOnly: true, Final: false } preview && preview.Pcm.Length == (i + 1) * 3200,
+                    "Overlapping hero preview before a pause");
+                Check(live.TakeLive(now + 1, true) == null, "No duplicate preview");
+            }
+        }
+        Check(live.TakeLive(2200, true) is { HeroOnly: false, Final: false }, "Normal shared clip remains on schedule");
+        Check(live.TakeLive(2550, true) is { HeroOnly: false, Final: true } && live.TakeLive(2600, true) == null, "Final correction still runs once");
         var audio = new LiveSpeechAudio();
         for (int i = 0; i < 20; i++) audio.Append(new byte[3200], 1000 + i * 100);
         Check(audio.Take(3500) == null, "Silence never submits");

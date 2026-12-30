@@ -60,7 +60,7 @@ public static class LocalStoneSpeech
                 process.BeginErrorReadLine();
             }
             string id = Guid.NewGuid().ToString("N");
-            await process.StandardInput.WriteLineAsync(JsonSerializer.Serialize(new { id, maximum, wav = Convert.ToBase64String(VoiceStoneAudio.Wav(pcm)) }).AsMemory(), token);
+            await process.StandardInput.WriteLineAsync(JsonSerializer.Serialize(new { id, maximum, captions, wav = Convert.ToBase64String(VoiceStoneAudio.Wav(pcm)) }).AsMemory(), token);
             await process.StandardInput.FlushAsync(token);
             string? line = await process.StandardOutput.ReadLineAsync(token);
             if (line == null || line.Length > 32768) throw new IOException("Speech worker response unavailable");
