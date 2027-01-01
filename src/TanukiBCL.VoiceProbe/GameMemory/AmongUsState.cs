@@ -254,6 +254,7 @@ public sealed class AmongUsState
     public List<NosRadioData> NosRadios { get; set; } = [];
 
     public List<NosMegaphoneState> NosMegaphones { get; set; } = [];
+    public List<int> NosKites { get; set; } = [];
     public List<int> NosLimitSpeechMuted { get; set; } = [];
     public List<NosInterviewState> NosInterviews { get; set; } = [];
     public List<NosParrotState> NosParrots { get; set; } = [];

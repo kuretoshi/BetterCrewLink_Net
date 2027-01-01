@@ -475,6 +475,7 @@ public sealed class AmongUsMemoryReaderService : IDisposable
                 ? linked?.Read<NosInterviewState>("interviews") ?? NosVoiceRoleStateReader.ReadInterviews(currentProcess.ProcessId, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()) : [],
             NosBitCharacters = tanukiAddonDetected && gameState is GameState.Tasks or GameState.Discussion
                 ? linked?.Read<NosBitCharacterState>("bits") ?? [] : [],
+            NosKites = tanukiAddonDetected && gameState == GameState.Tasks ? linked?.Read<int>("kites") ?? [] : [],
             NosParrots = tanukiAddonDetected && gameState is GameState.Tasks or GameState.Discussion
                 ? linked?.Read<NosParrotState>("parrots") ?? [] : [],
             NosWallEars = tanukiAddonDetected && gameState == GameState.Tasks

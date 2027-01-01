@@ -21,6 +21,23 @@ internal static class SpatialVoicePolicySelfTest
         EffectTransitionSelfTest.Verify(Check);
         EffectPeakSafetySelfTest.Verify(Check);
         var buskerListener = new Player { Id = 1, ClientId = 1, IsImpostor = true };
+        var kiteState = new AmongUsState { GameState = GameState.Tasks, Mod = AmongUsModType.NebulaOnTheShip,
+            NosAddonIds = ["tanuki.bcl.roles"], NosKites = [1] };
+        var kiteTarget = new Player { Id = 2, ClientId = 2, X = 1 };
+        PeerVoiceMix ListenToKite() => SpatialVoicePolicy.Calculate(kiteState, buskerListener, kiteTarget, new SpatialVoiceSettings());
+        var ground = ListenToKite();
+        kiteState.NosKites.Add(2);
+        var airborne = ListenToKite();
+        Check("Kite speaker only: distance, echo and reverb", true, ground.Audible && !ground.RadioEcho &&
+            airborne.Gain == ground.Gain * 0.45d && airborne.RadioEcho && airborne.Reverb && airborne.ReverbStrength == 35);
+        kiteState.NosLimitSpeechMuted.Add(2);
+        Check("Kite mute preserved", false, ListenToKite().Audible);
+        kiteState.NosLimitSpeechMuted.Clear();
+        kiteState.GameState = GameState.Discussion;
+        Check("Kite meeting reset", false, ListenToKite().RadioEcho);
+        kiteState.GameState = GameState.Tasks;
+        kiteState.NosKites.Clear();
+        Check("Kite landing reset", true, ListenToKite() == ground);
         var snrBusker = new Player { Id = 2, ClientId = 2, X = 1, IsDead = true,
             SnrRole = new SnrRoleData(1, "Busker", null, null, null, null,
                 BuskerPseudocideActive: true) };

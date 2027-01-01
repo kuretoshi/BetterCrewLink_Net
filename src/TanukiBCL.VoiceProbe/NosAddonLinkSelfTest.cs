@@ -33,7 +33,7 @@ internal static class NosAddonLinkSelfTest
             dying = new[] { new { playerId = 3, started = now - 1000, seconds = 5, range = 3, x = -2, y = 4, loop = true } },
             interviews = new[] { new { playerId = 4, started = now - 1000, seconds = 10, stopped = 0, visible = new[] { 1, 4 }, playStarted = 0 } },
             jamming = new[] { new { playerId = 2, muted = false, lowpass = true, pitch = 1.2 } },
-            echoes = new[] { new { playerId = 5, unixMs = now } }, muted = new[] { 6 },
+            echoes = new[] { new { playerId = 5, unixMs = now } }, muted = new[] { 6 }, kites = new[] { 0, 2 },
             speech = new[] { new { playerId = 1, kind = "hero", request = 7, expires = now + 5000, words = new[] { "変身" } } } };
     }
     private static async Task Until(Func<bool> condition, Action tick)
@@ -54,6 +54,7 @@ internal static class NosAddonLinkSelfTest
         Check(first.Current(a.Pid)!.Read<NosWallEarState>("ears")[0].Range == 4, "ear state crosses actual addon TCP link");
         Check(first.Current(a.Pid)!.Read<NosParrotState>("parrots")[0].BirdId == 9, "parrot state crosses actual addon TCP");
         Check(first.Current(a.Pid)!.Read<NosParrotState>("parrots")[0].Seconds == 3, "recording duration crosses actual addon TCP");
+        Check(first.Current(a.Pid)!.Read<int>("kites").SequenceEqual([0, 2]), "airborne speakers cross actual addon TCP");
         long firstSequence = first.Current(a.Pid)!.Sequence;
         await Task.Delay(550);
         Check(first.Current(a.Pid)?.Sequence > firstSequence, "TCP updates independently of the 500ms memory-reader cadence");
@@ -77,6 +78,7 @@ internal static class NosAddonLinkSelfTest
         var empty = new[] { "heroes", "portable", "megaphones", "dying", "interviews", "jamming", "echoes", "muted", "speech" }.ToDictionary(k => k, _ => Array.Empty<object>());
         a.Set(empty);
         await Until(() => first.Current(a.Pid)?.Read<NosHeroTransformState>("heroes").Count == 0, Tick);
+        Check(first.Current(a.Pid)!.Read<int>("kites").Count == 0, "older snapshot clears airborne speakers");
         Check(first.Current(a.Pid)!.Read<NosParrotState>("parrots").Count == 0, "older snapshot clears parrot state");
         Check(first.Current(a.Pid)!.Read<NosWallEarState>("ears").Count == 0, "older snapshot without ears clears ear state");
         Check(first.Current(a.Pid)!.Read<NosHeroTransformState>("heroes").Count == 0 && first.Current(a.Pid)!.Read<NosInterviewState>("interviews").Count == 0, "empty snapshot clears without file fallback");

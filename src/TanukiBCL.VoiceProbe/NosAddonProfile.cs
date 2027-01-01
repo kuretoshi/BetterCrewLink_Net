@@ -26,6 +26,8 @@ internal sealed record NosAddonProfile(int Pid, string Session, long Sequence, l
             if (rows.ValueKind != JsonValueKind.Array || rows.GetArrayLength() > (name == "speech" ? 72 : 24)) return null;
             channels[name] = rows.Clone();
         }
+        channels["kites"] = source.TryGetProperty("kites", out var kites) ? kites.Clone() : JsonSerializer.SerializeToElement(Array.Empty<int>());
+        if (channels["kites"].ValueKind != JsonValueKind.Array || channels["kites"].GetArrayLength() > 24) return null;
         channels["ears"] = source.TryGetProperty("ears", out var ears) ? ears.Clone() : JsonSerializer.SerializeToElement(Array.Empty<int>());
         if (channels["ears"].ValueKind != JsonValueKind.Array || channels["ears"].GetArrayLength() > 24) return null;
         channels["parrots"] = source.TryGetProperty("parrots", out var parrots) ? parrots.Clone() : JsonSerializer.SerializeToElement(Array.Empty<int>());
@@ -56,7 +58,7 @@ internal sealed record NosAddonProfile(int Pid, string Session, long Sequence, l
         ValidRows<NosInterviewState>("interviews", p => p.PlayerId, p => p.IsValid(now)) &&
         ValidRows<NosVoiceJammingState>("jamming", p => p.PlayerId, p => p.IsValid) &&
         ValidRows<NosBibiriEchoState>("echoes", p => p.PlayerId, p => p.UnixMs >= 0 && p.UnixMs <= now + 100) &&
-        MutedValid() && SpeechValid(now);
+        PlayerIdsValid("muted") && PlayerIdsValid("kites") && SpeechValid(now);
     private bool BitsValid() => Channels["bits"].EnumerateArray().All(p =>
         p.ValueKind == JsonValueKind.Object && p.TryGetProperty("playerId", out var id) && id.ValueKind == JsonValueKind.Number && id.TryGetInt32(out _) &&
         p.TryGetProperty("stage", out var stage) && stage.ValueKind == JsonValueKind.Number && stage.TryGetInt32(out _));
@@ -66,9 +68,9 @@ internal sealed record NosAddonProfile(int Pid, string Session, long Sequence, l
         var rows = Read<T>(name); var seen = new HashSet<int>();
         return rows.All(p => p is not null && id(p) is >= 0 and <= 255 && seen.Add(id(p)) && valid(p));
     }
-    private bool MutedValid()
+    private bool PlayerIdsValid(string channel)
     {
-        var rows = Read<int>("muted");
+        var rows = Read<int>(channel);
         return rows.All(id => id is >= 0 and <= 255) && rows.Distinct().Count() == rows.Count;
     }
     private bool SpeechValid(long now)
