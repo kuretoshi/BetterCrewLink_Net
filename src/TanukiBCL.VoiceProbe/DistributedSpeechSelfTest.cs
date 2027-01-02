@@ -68,6 +68,15 @@ internal static class DistributedSpeechSelfTest
         Check(NosHeroSpeech.HeardForbiddenWord("しょうゆの場合です", ["しょーゆ"], true), "Prolonged o equivalence is symmetric");
         Check(!NosHeroSpeech.HeardForbiddenWord("これはしおです", ["醤油", "しょうゆ"], true), "A different condiment cannot cause an NG death");
         Check(!NosHeroSpeech.HeardTransformation("ジール", ["ジイル"], true), "Hero matching is unchanged");
+        string[] shot = ["GOシュート", "ゴーシュート", "Go shoot"];
+        Check(NosHeroSpeech.HeardTransformation("GOシュート！", shot, false), "Literal shot can fire early");
+        foreach (string text in new[] { "ゴ州と", "５シュート！", "五 シュート", "５州と", "豪州と", "合州ト", "ゴ州ュート", "五シュト", "ゴシュート", "ごうしゅうと", "ウ州ト", "ォ州ュート", "5シュ途", "利オシュート", "利王 シュート", "剛州ト", "理オ シュート" })
+            Check(NosHeroSpeech.HeardTransformation(text, shot) && !NosHeroSpeech.HeardTransformation(text, shot, false),
+                "Only correct a final top call: " + text);
+        foreach (string text in new[] { "ゴー", "シュート", "5", "シュート！", "ゴーシュー", "豪州", "ゴー、しよう", "豪州との試合", "5シュート目", "GO", "shoot" })
+            Check(!NosHeroSpeech.HeardTransformation(text, shot), "Reject incomplete or unrelated top call: " + text);
+        Check(!NosHeroSpeech.HeardTransformation("5シュート", ["ゴーシュート"]) &&
+            !NosHeroSpeech.HeardForbiddenWord("5シュート", shot, true), "Corrections are exclusive to TopMaker");
         Check(NosHeroSpeech.HeardTransformation("蒸着", ["蒸着", "じょうちゃく"], true), "Custom hero keyword");
         Check(NosHeroSpeech.HeardTransformation("ジョウ チャク", ["蒸着", "じょうちゃく"], false), "Custom reading and partial recognition");
         foreach (var words in new[] { new[] { "蒸着", "じょうちゃく" }, new[] { "蒸着" }, new[] { "蒸着", "ジョウチャク" } })

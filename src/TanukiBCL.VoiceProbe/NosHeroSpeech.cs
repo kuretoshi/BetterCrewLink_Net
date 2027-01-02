@@ -347,12 +347,15 @@ internal sealed class NosHeroSpeech : IDisposable
     internal static bool HeardTransformation(string text, string[] words, bool final = true, VoiceStoneDictionaryData? dictionary = null)
     {
         if (text.Length > 4096) return false;
+        // TopMaker alone sends all three spellings. Only correct complete SenseVoice results.
+        bool topShot = words is ["GOシュート", "ゴーシュート", "Go shoot"];
         text = VoiceStoneDictionaryStore.Apply(text, dictionary ?? VoiceStoneDictionaryStore.Empty);
         words = words.Select(word => VoiceStoneDictionaryStore.Apply(word, dictionary ?? VoiceStoneDictionaryStore.Empty)).ToArray();
         if (words.Length == 0) return HeardHenshin(text, final);
         if (text.Length > 4096) return false;
         if (words[0] == "変身" && HeardHenshin(text, final)) return true;
         string normal = Normalise(text);
+        if (topShot && final && Regex.IsMatch(normal, @"^(?:(?:ご[ーう]?|go|5|五|号)しゅ[ーう]?と|(?:ご|5|五|合|豪|剛|う|うぉ|ぉ)州ゅ?ー?と|5しゅ途|(?:りお|[利理][お王]|うぉー)しゅーと)$")) return true;
         if (words.Any(w => Normalise(w).Length >= 2 && normal.Contains(Normalise(w)))) return true;
         // Observed SenseVoice substitution: exact final text, configured hero
         // trigger only. Forbidden-word deaths keep their literal comparison.
